@@ -3,7 +3,8 @@ name: Build and Release APK
 on:
   push:
     tags:
-      - 'v*' # Triggers on tags like v0.1.0
+      - 'v*' # e.g. v0.2.0
+  workflow_dispatch: # lets you start a build with the "Run workflow" button
 
 permissions:
   contents: write
@@ -11,10 +12,31 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
+
+      # Fail in seconds (not after 14 minutes) if a secret is missing
+      - name: Check secrets
+        env:
+          S1: ${{ secrets.CINELIB_UPLOAD_STORE_FILE }}
+          S2: ${{ secrets.CINELIB_UPLOAD_STORE_PASSWORD }}
+          S3: ${{ secrets.CINELIB_UPLOAD_KEY_ALIAS }}
+          S4: ${{ secrets.CINELIB_UPLOAD_KEY_PASSWORD }}
+          S5: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          missing=""
+          [ -z "$S1" ] && missing="$missing CINELIB_UPLOAD_STORE_FILE"
+          [ -z "$S2" ] && missing="$missing CINELIB_UPLOAD_STORE_PASSWORD"
+          [ -z "$S3" ] && missing="$missing CINELIB_UPLOAD_KEY_ALIAS"
+          [ -z "$S4" ] && missing="$missing CINELIB_UPLOAD_KEY_PASSWORD"
+          [ -z "$S5" ] && missing="$missing TMDB_API_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub secrets:$missing"
+            exit 1
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,14 +49,31 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install Dependencies
         run: npm install
+
+      # src/config.ts is not in git (it holds the TMDB key), so create it here
+      - name: Create config.ts
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          echo "export const TMDB_API_KEY = '$TMDB_API_KEY';" > src/config.ts
 
       - name: Decode Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.CINELIB_UPLOAD_STORE_FILE }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/app/cinelib-release.keystore
+
+      # Catches a wrong password or a broken base64 secret early
+      - name: Verify keystore
+        env:
+          STORE_PASSWORD: ${{ secrets.CINELIB_UPLOAD_STORE_PASSWORD }}
+        run: |
+          keytool -list -keystore android/app/cinelib-release.keystore -storepass "$STORE_PASSWORD" > /dev/null
 
       - name: Build Release APK
         env:
@@ -45,11 +84,18 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk cinelib.apk
 
       - name: Upload APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/release/app-release.apk
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          name: CINELIB ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}
+          body: Install cinelib.apk on your Android phone.
+          files: cinelib.apk
+          make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

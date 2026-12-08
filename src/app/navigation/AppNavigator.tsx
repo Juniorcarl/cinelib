@@ -1,79 +1,147 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, FlatList, ActivityIndicator, ScrollView, SafeAreaView, Modal, Pressable, TextInput, Switch } from 'react-native';
+import React, { useState, useCallback, createContext, useContext } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  FlatList,
+  ActivityIndicator,
+  ScrollView,
+  Modal,
+  Pressable,
+  TextInput,
+  Switch,
+  Image,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { createDrawerNavigator, DrawerContentScrollView, DrawerItemList } from '@react-navigation/drawer';
 import { createStackNavigator } from '@react-navigation/stack';
 import { NavigationContainer, useFocusEffect, useNavigation } from '@react-navigation/native';
 import { colors, layout } from '../../theme';
-import { injectMockData } from '../../services/scanner/MockData';
+import { scanDeviceForVideos, fetchMissingPosters } from '../../services/scanner/MediaScanner';
+import { requestVideoPermission } from '../../services/scanner/permissions';
+import { parseFilename } from '../../services/recognition/RulesEngine';
 import { MediaRepository } from '../../database/repositories/mediaRepository';
 import { MediaFile } from '../../types';
+import { groupLibrary } from '../../utils/library';
 import { PlayerScreen } from '../../screens/PlayerScreen';
 import { DetailScreen } from '../../screens/DetailScreen';
+
+// Bumped after every scan so the screens reload their data
+const LibraryContext = createContext({ version: 0 });
+
+// --- HELPERS ---
+const getPosterUrl = (item: any): string | null => item?.posterUrl || item?.poster_url || null;
+
+const displayTitle = (item: any): string => {
+  const parsed = parseFilename(item.filename || '');
+  return parsed.title || (item.filename || '').replace(/\.[^/.]+$/, '');
+};
+
+const PosterImage = ({ item }: { item: MediaFile }) => {
+  const uri = getPosterUrl(item);
+  if (!uri) {
+    return null;
+  }
+  return <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />;
+};
 
 // --- HOME SCREEN ---
 const HomeScreen = () => {
   const navigation = useNavigation<any>();
-  const [isScanning, setIsScanning] = useState(false);
+  const { version } = useContext(LibraryContext);
   const [files, setFiles] = useState<MediaFile[]>([]);
+  const [continueWatching, setContinueWatching] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useFocusEffect(useCallback(() => { loadFiles(); }, []));
-
-  const loadFiles = async () => {
-    setLoading(true);
+  const loadFiles = useCallback(async () => {
     try {
-      const dbFiles = await MediaRepository.getAllFiles();
-      setFiles(dbFiles);
-    } catch (e) { console.error(e); } finally { setLoading(false); }
-  };
+      const [all, cont] = await Promise.all([
+        MediaRepository.getAllFiles(),
+        MediaRepository.getContinueWatching(),
+      ]);
+      setFiles(all);
+      setContinueWatching(cont);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const handleMock = async () => {
-    setIsScanning(true);
-    try {
-      await injectMockData();
-      await loadFiles();
-    } catch (error: any) { Alert.alert('Error', error?.message); } finally { setIsScanning(false); }
-  };
-
-  const featuredItem = files[0];
-  const continueWatching = files.slice(0, 4);
-  const recentlyAdded = files.slice(0, 6);
-
-  const renderHorizontalCard = ({ item }: { item: MediaFile }) => (
-    <TouchableOpacity 
-      style={styles.hCard}
-      onPress={() => navigation.navigate('Detail', { file: item })}
-    >
-      <View style={[styles.hPoster, { backgroundColor: item.category === 'Movie' ? '#2b2b36' : '#1e2a38' }]}>
-        <Text style={styles.posterText}>{item.category?.substring(0, 1) || '?'}</Text>
-        <View style={{ position: 'absolute', bottom: 0, left: 0, height: 4, width: '40%', backgroundColor: colors.accent }} />
-      </View>
-      <Text style={styles.cardTitle} numberOfLines={1}>{item.filename.replace(/\.[^/.]+$/, "")}</Text>
-      <Text style={styles.cardSubtitle}>{item.category || 'Unknown'}</Text>
-    </TouchableOpacity>
+  useFocusEffect(
+    useCallback(() => {
+      loadFiles();
+    }, [loadFiles, version]),
   );
 
-  if (loading) return <ActivityIndicator color={colors.accent} size="large" style={{ flex: 1, backgroundColor: colors.background }} />;
+  const recentlyAdded = groupLibrary([...files].sort((a, b) => b.id - a.id)).slice(0, 10);
+  const featuredItem: any = continueWatching[0] || recentlyAdded[0];
+
+  const renderHorizontalCard = ({ item }: { item: any }) => {
+    const progress =
+      item.position_ms && item.progress_duration_ms
+        ? Math.min(1, item.position_ms / item.progress_duration_ms)
+        : 0;
+
+    return (
+      <TouchableOpacity
+        style={styles.hCard}
+        onPress={() => navigation.navigate('Detail', { file: item })}
+      >
+        <View style={[styles.hPoster, { backgroundColor: item.category === 'Movie' ? '#2b2b36' : '#1e2a38' }]}>
+          <Text style={styles.posterText}>{item.category?.substring(0, 1) || '?'}</Text>
+          <PosterImage item={item} />
+          {progress > 0 && (
+            <View
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                height: 4,
+                width: `${progress * 100}%`,
+                backgroundColor: colors.accent,
+              }}
+            />
+          )}
+        </View>
+        <Text style={styles.cardTitle} numberOfLines={1}>{displayTitle(item)}</Text>
+        <Text style={styles.cardSubtitle}>{item.episodeCount && item.episodeCount > 1 ? `${item.episodeCount} episodes` : item.category || 'Unknown'}</Text>
+      </TouchableOpacity>
+    );
+  };
+
+  if (loading) {
+    return <ActivityIndicator color={colors.accent} size="large" style={{ flex: 1, backgroundColor: colors.background }} />;
+  }
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: 40 }}>
-      <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.mockBtn} onPress={handleMock} disabled={isScanning}>
-          <Text style={{ color: colors.textPrimary, fontWeight: 'bold' }}>{isScanning ? 'Loading...' : 'Load MOCK Data'}</Text>
-        </TouchableOpacity>
-      </View>
+      {files.length === 0 && (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>Your library is empty</Text>
+          <Text style={styles.emptyText}>
+            Tap the U button at the top right and choose "Rescan library" to find the videos on this phone.
+          </Text>
+        </View>
+      )}
 
       {featuredItem && (
         <View style={styles.banner}>
           <Text style={styles.bannerFeatured}>FEATURED • {featuredItem.category?.toUpperCase()}</Text>
-          <Text style={styles.bannerTitle}>{featuredItem.filename.replace(/\.[^/.]+$/, "")}</Text>
-          <Text style={styles.bannerSubtitle}>Season 1 • Play from beginning</Text>
+          <Text style={styles.bannerTitle}>{displayTitle(featuredItem)}</Text>
+          <Text style={styles.bannerSubtitle}>
+            {featuredItem.position_ms ? 'Continue where you left off' : 'Play from beginning'}
+          </Text>
           <View style={{ flexDirection: 'row', marginTop: 16 }}>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.playBtn}
               onPress={() => navigation.navigate('Detail', { file: featuredItem })}
             >
-              <Text style={{ color: colors.background, fontWeight: 'bold' }}>▶ Resume</Text>
+              <Text style={{ color: colors.background, fontWeight: 'bold' }}>
+                {featuredItem.position_ms ? '▶ Resume' : '▶ Play'}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.favBtn}><Text style={{ color: colors.textPrimary }}>Add to Favourites</Text></TouchableOpacity>
           </View>
@@ -83,13 +151,25 @@ const HomeScreen = () => {
       {continueWatching.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Continue Watching</Text>
-          <FlatList horizontal showsHorizontalScrollIndicator={false} data={continueWatching} keyExtractor={(item) => 'cw-' + item.id} renderItem={renderHorizontalCard} />
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={continueWatching}
+            keyExtractor={(item) => 'cw-' + item.id}
+            renderItem={renderHorizontalCard}
+          />
         </View>
       )}
       {recentlyAdded.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Recently Added</Text>
-          <FlatList horizontal showsHorizontalScrollIndicator={false} data={recentlyAdded} keyExtractor={(item) => 'ra-' + item.id} renderItem={renderHorizontalCard} />
+          <FlatList
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            data={recentlyAdded}
+            keyExtractor={(item) => 'ra-' + item.id}
+            renderItem={renderHorizontalCard}
+          />
         </View>
       )}
     </ScrollView>
@@ -99,34 +179,43 @@ const HomeScreen = () => {
 // --- REUSABLE GRID SCREEN ---
 const GridScreen = ({ category }: { category: string }) => {
   const navigation = useNavigation<any>();
+  const { version } = useContext(LibraryContext);
   const [files, setFiles] = useState<MediaFile[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useFocusEffect(useCallback(() => {
-    const fetch = async () => {
-      setLoading(true);
-      try {
-        const all = await MediaRepository.getAllFiles();
-        setFiles(category === 'All' ? all : all.filter(f => f.category === category));
-      } catch (e) { console.error(e); } finally { setLoading(false); }
-    };
-    fetch();
-  }, [category]));
+  useFocusEffect(
+    useCallback(() => {
+      const fetchFiles = async () => {
+        try {
+          const all = await MediaRepository.getAllFiles();
+          setFiles(groupLibrary(category === 'All' ? all : all.filter(f => f.category === category)));
+        } catch (e) {
+          console.error(e);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchFiles();
+    }, [category, version]),
+  );
 
   const renderGridItem = ({ item }: { item: MediaFile }) => (
-    <TouchableOpacity 
+    <TouchableOpacity
       style={styles.gridCard}
       onPress={() => navigation.navigate('Detail', { file: item })}
     >
       <View style={[styles.gridPoster, { backgroundColor: item.category === 'Movie' ? '#2b2b36' : '#1e2a38' }]}>
         <Text style={styles.posterText}>{item.category?.substring(0, 1) || '?'}</Text>
+        <PosterImage item={item} />
       </View>
-      <Text style={styles.cardTitle} numberOfLines={1}>{item.filename.replace(/\.[^/.]+$/, "")}</Text>
-      <Text style={styles.cardSubtitle}>1 season • 8 eps</Text>
+      <Text style={styles.cardTitle} numberOfLines={1}>{displayTitle(item)}</Text>
+      <Text style={styles.cardSubtitle}>{item.episodeCount && item.episodeCount > 1 ? `${item.episodeCount} episodes` : item.category || 'Unknown'}</Text>
     </TouchableOpacity>
   );
 
-  if (loading) return <ActivityIndicator color={colors.accent} size="large" style={{ flex: 1, backgroundColor: colors.background }} />;
+  if (loading) {
+    return <ActivityIndicator color={colors.accent} size="large" style={{ flex: 1, backgroundColor: colors.background }} />;
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -134,7 +223,7 @@ const GridScreen = ({ category }: { category: string }) => {
         <Text style={styles.gridTitle}>{category.toUpperCase()}</Text>
         <Text style={styles.gridSubtitle}>{files.length} items</Text>
       </View>
-      
+
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 50, marginBottom: 16 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
         <View style={styles.filterPillActive}><Text style={{ color: colors.background, fontWeight: 'bold' }}>All</Text></View>
         <View style={styles.filterPill}><Text style={{ color: colors.textPrimary }}>Recently added</Text></View>
@@ -156,19 +245,24 @@ const GridScreen = ({ category }: { category: string }) => {
 // --- SEARCH SCREEN ---
 const SearchScreen = () => {
   const navigation = useNavigation<any>();
+  const { version } = useContext(LibraryContext);
   const [query, setQuery] = useState('');
   const [files, setFiles] = useState<MediaFile[]>([]);
   const [results, setResults] = useState<MediaFile[]>([]);
 
-  useFocusEffect(useCallback(() => {
-    MediaRepository.getAllFiles().then(setFiles);
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      MediaRepository.getAllFiles().then(setFiles);
+    }, [version]),
+  );
 
   const handleSearch = (text: string) => {
     setQuery(text);
-    if (text.length < 2) return setResults([]);
-    const filtered = files.filter(f => f.filename.toLowerCase().includes(text.toLowerCase()));
-    setResults(filtered);
+    if (text.length < 2) {
+      return setResults([]);
+    }
+    const lower = text.toLowerCase();
+    setResults(groupLibrary(files.filter(f => displayTitle(f).toLowerCase().includes(lower) || f.filename.toLowerCase().includes(lower))));
   };
 
   return (
@@ -185,15 +279,16 @@ const SearchScreen = () => {
         data={results}
         keyExtractor={(item) => item.id.toString()}
         renderItem={({ item }) => (
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.searchResultRow}
             onPress={() => navigation.navigate('Detail', { file: item })}
           >
-            <View style={{ width: 60, height: 90, backgroundColor: '#2b2b36', borderRadius: 8, justifyContent: 'center', alignItems: 'center' }}>
+            <View style={{ width: 60, height: 90, backgroundColor: '#2b2b36', borderRadius: 8, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
               <Text style={{ color: colors.textMuted }}>{item.category?.substring(0, 1)}</Text>
+              <PosterImage item={item} />
             </View>
             <View style={{ marginLeft: 16, flex: 1 }}>
-              <Text style={{ color: colors.textPrimary, fontWeight: 'bold', fontSize: 16 }}>{item.filename.replace(/\.[^/.]+$/, "")}</Text>
+              <Text style={{ color: colors.textPrimary, fontWeight: 'bold', fontSize: 16 }}>{displayTitle(item)}</Text>
               <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{item.category || 'Unknown'}</Text>
             </View>
           </TouchableOpacity>
@@ -205,16 +300,19 @@ const SearchScreen = () => {
 
 // --- SETTINGS SCREEN ---
 const SettingsScreen = () => {
+  const { version } = useContext(LibraryContext);
   const [reviewFiles, setReviewFiles] = useState<MediaFile[]>([]);
   const [fetchMetadata, setFetchMetadata] = useState(true);
 
-  useFocusEffect(useCallback(() => {
-    const fetchReview = async () => {
-      const files = await MediaRepository.getNeedsReviewFiles();
-      setReviewFiles(files);
-    };
-    fetchReview();
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      const fetchReview = async () => {
+        const files = await MediaRepository.getNeedsReviewFiles();
+        setReviewFiles(files);
+      };
+      fetchReview();
+    }, [version]),
+  );
 
   const handleConfirm = async (id: number, category: string) => {
     await MediaRepository.confirmFile(id, category, null);
@@ -222,18 +320,23 @@ const SettingsScreen = () => {
     setReviewFiles(files);
   };
 
+  const handleIgnore = async (id: number) => {
+    await MediaRepository.ignoreFile(id);
+    setReviewFiles(await MediaRepository.getNeedsReviewFiles());
+  };
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16 }}>
       <Text style={styles.sectionTitle}>App Settings</Text>
-      
+
       <View style={styles.settingRow}>
         <View>
           <Text style={{ color: colors.textPrimary, fontSize: 16 }}>Fetch Artwork & Info</Text>
-          <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>Uses TMDB/AniList (Requires Internet)</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>Uses TMDB (Requires Internet)</Text>
         </View>
-        <Switch 
-          value={fetchMetadata} 
-          onValueChange={setFetchMetadata} 
+        <Switch
+          value={fetchMetadata}
+          onValueChange={setFetchMetadata}
           trackColor={{ false: colors.border, true: colors.accentMuted }}
           thumbColor={fetchMetadata ? colors.accent : colors.textMuted}
         />
@@ -245,18 +348,19 @@ const SettingsScreen = () => {
           <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>Standard Android Decoders</Text>
         </View>
       </View>
-      
+
       <Text style={[styles.sectionTitle, { marginTop: 32 }]}>Needs Review ({reviewFiles.length})</Text>
-      <Text style={{ color: colors.textSecondary, marginBottom: 16 }}>The recognition engine was unsure about these. Confirm them below.</Text>
-      
+      <Text style={{ color: colors.textSecondary, marginBottom: 16 }}>These could not be recognised (like phone videos). Pick what they are, or tap Ignore to hide them.</Text>
+
       {reviewFiles.map(file => (
         <View key={file.id} style={styles.reviewCard}>
           <Text style={{ color: colors.textPrimary, fontWeight: 'bold' }} numberOfLines={1}>{file.filename}</Text>
-          <View style={{ flexDirection: 'row', marginTop: 12, gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, gap: 8 }}>
             <TouchableOpacity style={styles.reviewBtn} onPress={() => handleConfirm(file.id, 'Movie')}><Text style={{ color: colors.background }}>Movie</Text></TouchableOpacity>
             <TouchableOpacity style={styles.reviewBtn} onPress={() => handleConfirm(file.id, 'Series')}><Text style={{ color: colors.background }}>Series</Text></TouchableOpacity>
             <TouchableOpacity style={styles.reviewBtn} onPress={() => handleConfirm(file.id, 'Anime')}><Text style={{ color: colors.background }}>Anime</Text></TouchableOpacity>
             <TouchableOpacity style={styles.reviewBtn} onPress={() => handleConfirm(file.id, 'Documentary')}><Text style={{ color: colors.background }}>Doc</Text></TouchableOpacity>
+            <TouchableOpacity style={[styles.reviewBtn, { backgroundColor: colors.border }]} onPress={() => handleIgnore(file.id)}><Text style={{ color: colors.textPrimary }}>Ignore</Text></TouchableOpacity>
           </View>
         </View>
       ))}
@@ -279,61 +383,93 @@ function CustomDrawerContent(props: any) {
 
 const DrawerNavigator = () => {
   const [profileMenuVisible, setProfileMenuVisible] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [scanning, setScanning] = useState(false);
+
+  const handleRescan = async () => {
+    if (scanning) {
+      return;
+    }
+
+    const allowed = await requestVideoPermission();
+    if (!allowed) {
+      Alert.alert('Permission needed', 'Allow access to videos so CINELIB can scan your library.');
+      return;
+    }
+
+    setScanning(true);
+    try {
+      const count = await scanDeviceForVideos();
+      setVersion(v => v + 1);
+      Alert.alert('Scan complete', `Scanned ${count} videos. Posters are downloading in the background.`);
+
+      // Posters arrive after the scan; refresh the screens when they are done
+      fetchMissingPosters()
+        .then(() => setVersion(v => v + 1))
+        .catch(console.error);
+    } catch (e: any) {
+      Alert.alert('Scan failed', e?.message ?? String(e));
+    } finally {
+      setScanning(false);
+    }
+  };
 
   return (
-    <Drawer.Navigator
-      drawerContent={(props) => <CustomDrawerContent {...props} />}
-      screenOptions={({ navigation }) => ({
-        header: () => (
-          <SafeAreaView style={{ backgroundColor: colors.background, paddingTop: 20 }}>
-            <View style={styles.customHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <TouchableOpacity onPress={() => navigation.openDrawer()} style={{ padding: 8 }}>
-                  <Text style={{ color: colors.textPrimary, fontSize: 24 }}>☰</Text>
-                </TouchableOpacity>
-                <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 20, letterSpacing: 1, marginLeft: 8 }}>CINELIB</Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <TouchableOpacity style={{ marginRight: 16 }} onPress={() => navigation.navigate('Search')}>
-                  <Text style={{ color: colors.textPrimary, fontSize: 20 }}>🔍</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.profileBtn} onPress={() => setProfileMenuVisible(true)}>
-                  <Text style={{ color: colors.accent, fontWeight: 'bold' }}>U</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <Modal visible={profileMenuVisible} transparent={true} animationType="fade" onRequestClose={() => setProfileMenuVisible(false)}>
-              <Pressable style={styles.modalOverlay} onPress={() => setProfileMenuVisible(false)}>
-                <View style={styles.dropdownMenu}>
-                  <View style={styles.dropdownHeader}>
-                    <Text style={styles.dropdownTitle}>My CINELIB</Text>
-                    <Text style={styles.dropdownSubtitle}>On this phone only</Text>
-                  </View>
-                  <TouchableOpacity style={styles.dropdownItem} onPress={() => { setProfileMenuVisible(false); navigation.navigate('Settings'); }}>
-                    <Text style={{ color: colors.textPrimary }}>⚙️ Settings</Text>
+    <LibraryContext.Provider value={{ version }}>
+      <Drawer.Navigator
+        drawerContent={(props) => <CustomDrawerContent {...props} />}
+        screenOptions={({ navigation }) => ({
+          header: () => (
+            <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background }}>
+              <View style={styles.customHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <TouchableOpacity onPress={() => navigation.openDrawer()} style={{ padding: 8 }}>
+                    <Text style={{ color: colors.textPrimary, fontSize: 24 }}>☰</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.dropdownItem} onPress={() => { setProfileMenuVisible(false); Alert.alert("Rescanning", "Triggering scan..."); }}>
-                    <Text style={{ color: colors.textPrimary }}>🔄 Rescan library</Text>
+                  <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 20, letterSpacing: 1, marginLeft: 8 }}>CINELIB</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <TouchableOpacity style={{ marginRight: 16 }} onPress={() => navigation.navigate('Search')}>
+                    <Text style={{ color: colors.textPrimary, fontSize: 20 }}>🔍</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.profileBtn} onPress={() => setProfileMenuVisible(true)}>
+                    <Text style={{ color: colors.accent, fontWeight: 'bold' }}>U</Text>
                   </TouchableOpacity>
                 </View>
-              </Pressable>
-            </Modal>
-          </SafeAreaView>
-        ),
-        drawerStyle: { backgroundColor: colors.surface, width: layout.sidebarExpandedWidth },
-        drawerActiveTintColor: colors.accent,
-        drawerInactiveTintColor: colors.textSecondary,
-      })}
-    >
-      <Drawer.Screen name="Home" component={HomeScreen} />
-      <Drawer.Screen name="Series" component={() => <GridScreen category="Series" />} />
-      <Drawer.Screen name="Anime" component={() => <GridScreen category="Anime" />} />
-      <Drawer.Screen name="Movies" component={() => <GridScreen category="Movie" />} />
-      <Drawer.Screen name="Documentaries" component={() => <GridScreen category="Documentary" />} />
-      <Drawer.Screen name="Search" component={SearchScreen} options={{ drawerLabel: () => null, drawerItemStyle: { height: 0 } }} />
-      <Drawer.Screen name="Settings" component={SettingsScreen} />
-    </Drawer.Navigator>
+              </View>
+
+              <Modal visible={profileMenuVisible} transparent={true} animationType="fade" onRequestClose={() => setProfileMenuVisible(false)}>
+                <Pressable style={styles.modalOverlay} onPress={() => setProfileMenuVisible(false)}>
+                  <View style={styles.dropdownMenu}>
+                    <View style={styles.dropdownHeader}>
+                      <Text style={styles.dropdownTitle}>My CINELIB</Text>
+                      <Text style={styles.dropdownSubtitle}>On this phone only</Text>
+                    </View>
+                    <TouchableOpacity style={styles.dropdownItem} onPress={() => { setProfileMenuVisible(false); navigation.navigate('Settings'); }}>
+                      <Text style={{ color: colors.textPrimary }}>⚙️ Settings</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.dropdownItem} onPress={() => { setProfileMenuVisible(false); handleRescan(); }}>
+                      <Text style={{ color: colors.textPrimary }}>{scanning ? '⏳ Scanning...' : '🔄 Rescan library'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </Pressable>
+              </Modal>
+            </SafeAreaView>
+          ),
+          drawerStyle: { backgroundColor: colors.surface, width: layout.sidebarExpandedWidth },
+          drawerActiveTintColor: colors.accent,
+          drawerInactiveTintColor: colors.textSecondary,
+        })}
+      >
+        <Drawer.Screen name="Home" component={HomeScreen} />
+        <Drawer.Screen name="Series">{() => <GridScreen category="Series" />}</Drawer.Screen>
+        <Drawer.Screen name="Anime">{() => <GridScreen category="Anime" />}</Drawer.Screen>
+        <Drawer.Screen name="Movies">{() => <GridScreen category="Movie" />}</Drawer.Screen>
+        <Drawer.Screen name="Documentaries">{() => <GridScreen category="Documentary" />}</Drawer.Screen>
+        <Drawer.Screen name="Search" component={SearchScreen} options={{ drawerLabel: () => null, drawerItemStyle: { height: 0 } }} />
+        <Drawer.Screen name="Settings" component={SettingsScreen} />
+      </Drawer.Navigator>
+    </LibraryContext.Provider>
   );
 };
 
@@ -343,9 +479,9 @@ export const AppNavigator = () => {
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="MainTabs" component={DrawerNavigator} />
         <Stack.Screen name="Detail" component={DetailScreen} />
-        <Stack.Screen 
-          name="Player" 
-          component={PlayerScreen} 
+        <Stack.Screen
+          name="Player"
+          component={PlayerScreen}
           options={{ presentation: 'modal' }}
         />
       </Stack.Navigator>
@@ -359,7 +495,7 @@ const styles = StyleSheet.create({
   text: { color: colors.textPrimary, fontSize: 16, textAlign: 'center' },
   drawerHeader: { padding: 20, borderBottomWidth: 1, borderBottomColor: colors.border },
   logo: { color: colors.accent, fontSize: 24, fontWeight: 'bold', letterSpacing: 2 },
-  
+
   customHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.background },
   profileBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: colors.accent, justifyContent: 'center', alignItems: 'center' },
 
@@ -370,8 +506,9 @@ const styles = StyleSheet.create({
   dropdownSubtitle: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
   dropdownItem: { padding: 12, flexDirection: 'row', alignItems: 'center' },
 
-  actionRow: { paddingHorizontal: 16, paddingTop: 16 },
-  mockBtn: { backgroundColor: colors.surfaceElevated, padding: 10, borderRadius: 8, alignItems: 'center' },
+  emptyBox: { margin: 16, padding: 20, backgroundColor: colors.surface, borderRadius: 12 },
+  emptyTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold', marginBottom: 6 },
+  emptyText: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   banner: { margin: 16, padding: 20, backgroundColor: '#3a1e14', borderRadius: 12, borderWidth: 1, borderColor: '#5a2a1a' },
   bannerFeatured: { color: colors.accent, fontSize: 12, fontWeight: 'bold', letterSpacing: 1, marginBottom: 8 },
   bannerTitle: { color: colors.textPrimary, fontSize: 28, fontWeight: '900', marginBottom: 4 },
@@ -380,9 +517,9 @@ const styles = StyleSheet.create({
   favBtn: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
   section: { marginTop: 24 },
   sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: 'bold', marginLeft: 16, marginBottom: 12 },
-  
-  hCard: { width: 160, marginLeft: 16 },
-  hPoster: { width: '100%', aspectRatio: 16/9, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8, overflow: 'hidden' },
+
+  hCard: { width: 120, marginLeft: 16 },
+  hPoster: { width: '100%', aspectRatio: 2 / 3, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8, overflow: 'hidden' },
   posterText: { fontSize: 32, color: colors.textMuted, fontWeight: 'bold' },
   cardTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
   cardSubtitle: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
@@ -393,12 +530,12 @@ const styles = StyleSheet.create({
   filterPillActive: { backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, marginRight: 8, justifyContent: 'center' },
   filterPill: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, marginRight: 8, justifyContent: 'center' },
   gridCard: { width: '30%', marginBottom: 20 },
-  gridPoster: { width: '100%', aspectRatio: 2/3, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  gridPoster: { width: '100%', aspectRatio: 2 / 3, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8, overflow: 'hidden' },
 
   settingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
   reviewCard: { backgroundColor: colors.surface, padding: 16, borderRadius: 8, marginBottom: 12 },
   reviewBtn: { backgroundColor: colors.accentMuted, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 4 },
-  
+
   searchInput: { backgroundColor: colors.surfaceElevated, color: colors.textPrimary, padding: 16, borderRadius: 8, fontSize: 16, marginBottom: 16 },
-  searchResultRow: { flexDirection: 'row', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }
+  searchResultRow: { flexDirection: 'row', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
 });

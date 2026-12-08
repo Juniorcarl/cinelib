@@ -9,7 +9,6 @@
     "skipLibCheck": true,
     "target": "esnext",
     "lib": ["esnext"],
-    "ignoreDeprecations": "6.0"
   },
   "include": ["src/**/*", "tests/**/*", "*.js", "*.ts", "*.tsx"],
   "exclude": ["node_modules", "android", "ios"]

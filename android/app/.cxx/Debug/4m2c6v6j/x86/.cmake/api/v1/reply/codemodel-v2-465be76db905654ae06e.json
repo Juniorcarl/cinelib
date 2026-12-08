@@ -164,49 +164,49 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "appmodules::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-appmodules-Debug-b0142d45656e310da0f4.json",
+					"jsonFile" : "target-appmodules-Debug-9c297ee58e206a30098e.json",
 					"name" : "appmodules",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 1,
 					"id" : "react_codegen_OPSQLiteSpec::@1d2ceb4ab0c4d2e06808",
-					"jsonFile" : "target-react_codegen_OPSQLiteSpec-Debug-e328d97824be4b3a714f.json",
+					"jsonFile" : "target-react_codegen_OPSQLiteSpec-Debug-e855f2dbb43ba9d57dac.json",
 					"name" : "react_codegen_OPSQLiteSpec",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 2,
 					"id" : "react_codegen_rngesturehandler_codegen::@39f233abcd2c728bc6ec",
-					"jsonFile" : "target-react_codegen_rngesturehandler_codegen-Debug-f27b64b191f052f13fd1.json",
+					"jsonFile" : "target-react_codegen_rngesturehandler_codegen-Debug-a74e0fdcc5c93f2b41d5.json",
 					"name" : "react_codegen_rngesturehandler_codegen",
 					"projectIndex" : 1
 				},
 				{
 					"directoryIndex" : 3,
 					"id" : "react_codegen_rnreanimated::@8afabad14bfffa3f8b9a",
-					"jsonFile" : "target-react_codegen_rnreanimated-Debug-e2761f7cbf9725035df7.json",
+					"jsonFile" : "target-react_codegen_rnreanimated-Debug-24a80a694222d6f01bf5.json",
 					"name" : "react_codegen_rnreanimated",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 5,
 					"id" : "react_codegen_rnscreens::@25bcbd507e98d3a854ad",
-					"jsonFile" : "target-react_codegen_rnscreens-Debug-8e7a4fb9378c53e5b916.json",
+					"jsonFile" : "target-react_codegen_rnscreens-Debug-2be327b8d3a0c025485d.json",
 					"name" : "react_codegen_rnscreens",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 6,
 					"id" : "react_codegen_rnworklets::@68f58d84d4754f193387",
-					"jsonFile" : "target-react_codegen_rnworklets-Debug-b87389e308c266bd05e1.json",
+					"jsonFile" : "target-react_codegen_rnworklets-Debug-926f008d9457bb6d3bcf.json",
 					"name" : "react_codegen_rnworklets",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 4,
 					"id" : "react_codegen_safeareacontext::@7984cd80db47aa7b952a",
-					"jsonFile" : "target-react_codegen_safeareacontext-Debug-5f6be5848164ff13af1a.json",
+					"jsonFile" : "target-react_codegen_safeareacontext-Debug-f00440cb38828f930497.json",
 					"name" : "react_codegen_safeareacontext",
 					"projectIndex" : 0
 				}
@@ -216,7 +216,7 @@
 	"kind" : "codemodel",
 	"paths" : 
 	{
-		"build" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a",
+		"build" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/x86",
 		"source" : "C:/Users/user/Desktop/none/cinelib/node_modules/react-native/ReactAndroid/cmake-utils/default-app-setup"
 	},
 	"version" : 

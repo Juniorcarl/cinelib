@@ -2,7 +2,7 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/build/intermediates/cxx/Debug/4m2c6v6j/obj/arm64-v8a/libappmodules.so"
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/build/intermediates/cxx/Debug/4m2c6v6j/obj/armeabi-v7a/libappmodules.so"
 		}
 	],
 	"backtrace" : 3,
@@ -115,7 +115,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D__BIONIC_NO_PAGE_SIZE_MACRO -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -fno-limit-debug-info  -fPIC"
+					"fragment" : "-g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D__BIONIC_NO_PAGE_SIZE_MACRO -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security   -fno-limit-debug-info  -fPIC"
 				},
 				{
 					"backtrace" : 7,
@@ -310,7 +310,15 @@
 	[
 		{
 			"backtrace" : 4,
+			"id" : "react_codegen_OPSQLiteSpec::@1d2ceb4ab0c4d2e06808"
+		},
+		{
+			"backtrace" : 4,
 			"id" : "react_codegen_rnreanimated::@8afabad14bfffa3f8b9a"
+		},
+		{
+			"backtrace" : 4,
+			"id" : "react_codegen_rnworklets::@68f58d84d4754f193387"
 		},
 		{
 			"backtrace" : 4,
@@ -319,14 +327,6 @@
 		{
 			"backtrace" : 4,
 			"id" : "react_codegen_safeareacontext::@7984cd80db47aa7b952a"
-		},
-		{
-			"backtrace" : 4,
-			"id" : "react_codegen_rnworklets::@68f58d84d4754f193387"
-		},
-		{
-			"backtrace" : 4,
-			"id" : "react_codegen_OPSQLiteSpec::@1d2ceb4ab0c4d2e06808"
 		},
 		{
 			"backtrace" : 4,
@@ -339,37 +339,37 @@
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "-Wl,-z,max-page-size=16384 -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments",
+				"fragment" : "-Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments",
 				"role" : "flags"
 			},
 			{
 				"backtrace" : 4,
-				"fragment" : "C:\\Users\\user\\Desktop\\none\\cinelib\\android\\app\\build\\intermediates\\cxx\\Debug\\4m2c6v6j\\obj\\arm64-v8a\\libreact_codegen_rngesturehandler_codegen.so",
+				"fragment" : "C:\\Users\\user\\Desktop\\none\\cinelib\\android\\app\\build\\intermediates\\cxx\\Debug\\4m2c6v6j\\obj\\armeabi-v7a\\libreact_codegen_rngesturehandler_codegen.so",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 4,
-				"fragment" : "C:\\Users\\user\\Desktop\\none\\cinelib\\android\\app\\build\\intermediates\\cxx\\Debug\\4m2c6v6j\\obj\\arm64-v8a\\libreact_codegen_safeareacontext.so",
+				"fragment" : "C:\\Users\\user\\Desktop\\none\\cinelib\\android\\app\\build\\intermediates\\cxx\\Debug\\4m2c6v6j\\obj\\armeabi-v7a\\libreact_codegen_safeareacontext.so",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 4,
-				"fragment" : "C:\\Users\\user\\Desktop\\none\\cinelib\\android\\app\\build\\intermediates\\cxx\\Debug\\4m2c6v6j\\obj\\arm64-v8a\\libreact_codegen_rnscreens.so",
+				"fragment" : "C:\\Users\\user\\Desktop\\none\\cinelib\\android\\app\\build\\intermediates\\cxx\\Debug\\4m2c6v6j\\obj\\armeabi-v7a\\libreact_codegen_rnscreens.so",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 5,
-				"fragment" : "C:\\Users\\user\\.gradle\\caches\\9.4.1\\transforms\\d9cd681e73f552020dc6884beb2fdec5\\transformed\\fbjni-0.7.0\\prefab\\modules\\fbjni\\libs\\android.arm64-v8a\\libfbjni.so",
+				"fragment" : "C:\\Users\\user\\.gradle\\caches\\9.4.1\\transforms\\d9cd681e73f552020dc6884beb2fdec5\\transformed\\fbjni-0.7.0\\prefab\\modules\\fbjni\\libs\\android.armeabi-v7a\\libfbjni.so",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 5,
-				"fragment" : "C:\\Users\\user\\.gradle\\caches\\9.4.1\\transforms\\73ec3f6a28ea02ef884b8a9b5a346e8c\\transformed\\react-android-0.88.1-debug\\prefab\\modules\\jsi\\libs\\android.arm64-v8a\\libjsi.so",
+				"fragment" : "C:\\Users\\user\\.gradle\\caches\\9.4.1\\transforms\\73ec3f6a28ea02ef884b8a9b5a346e8c\\transformed\\react-android-0.88.1-debug\\prefab\\modules\\jsi\\libs\\android.armeabi-v7a\\libjsi.so",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 5,
-				"fragment" : "C:\\Users\\user\\.gradle\\caches\\9.4.1\\transforms\\73ec3f6a28ea02ef884b8a9b5a346e8c\\transformed\\react-android-0.88.1-debug\\prefab\\modules\\reactnative\\libs\\android.arm64-v8a\\libreactnative.so",
+				"fragment" : "C:\\Users\\user\\.gradle\\caches\\9.4.1\\transforms\\73ec3f6a28ea02ef884b8a9b5a346e8c\\transformed\\react-android-0.88.1-debug\\prefab\\modules\\reactnative\\libs\\android.armeabi-v7a\\libreactnative.so",
 				"role" : "libraries"
 			},
 			{
@@ -443,115 +443,115 @@
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/OPSQLiteSpec-generated.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/OPSQLiteSpec-generated.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/ComponentDescriptors.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/ComponentDescriptors.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/EventEmitters.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/EventEmitters.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/Props.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/Props.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/ShadowNodes.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/ShadowNodes.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/States.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/OPSQLiteSpec_autolinked_build/CMakeFiles/react_codegen_OPSQLiteSpec.dir/react/renderer/components/OPSQLiteSpec/States.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/react/renderer/components/rnreanimated/REASharedTransitionBoundaryShadowNode.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/react/renderer/components/rnreanimated/REASharedTransitionBoundaryShadowNode.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/ff9ee3b5df94e52ad710a742e0518697/react/renderer/components/rnreanimated/ComponentDescriptors.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/b836a071d281477159e15d53b2935f9c/renderer/components/rnreanimated/ComponentDescriptors.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/e71638cbcdfc3b4a43dd71edc0e5cb53/jni/react/renderer/components/rnreanimated/EventEmitters.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/e71638cbcdfc3b4a43dd71edc0e5cb53/jni/react/renderer/components/rnreanimated/EventEmitters.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/1b1efa45f6a76580fae008e8736ad136/codegen/jni/react/renderer/components/rnreanimated/Props.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/1b1efa45f6a76580fae008e8736ad136/codegen/jni/react/renderer/components/rnreanimated/Props.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/e71638cbcdfc3b4a43dd71edc0e5cb53/jni/react/renderer/components/rnreanimated/ShadowNodes.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/e71638cbcdfc3b4a43dd71edc0e5cb53/jni/react/renderer/components/rnreanimated/ShadowNodes.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/1b1efa45f6a76580fae008e8736ad136/codegen/jni/react/renderer/components/rnreanimated/States.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/1b1efa45f6a76580fae008e8736ad136/codegen/jni/react/renderer/components/rnreanimated/States.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/6d2d2d7f7f93eb961217bf99806d7a6c/build/generated/source/codegen/jni/rnreanimated-generated.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnreanimated_autolinked_build/CMakeFiles/react_codegen_rnreanimated.dir/6d2d2d7f7f93eb961217bf99806d7a6c/build/generated/source/codegen/jni/rnreanimated-generated.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/ComponentDescriptors.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/ComponentDescriptors.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/EventEmitters.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/EventEmitters.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/Props.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/Props.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/ShadowNodes.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/ShadowNodes.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/States.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/react/renderer/components/rnworklets/States.cpp.o",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 4,
 			"isGenerated" : true,
-			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/arm64-v8a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/rnworklets-generated.cpp.o",
+			"path" : "C:/Users/user/Desktop/none/cinelib/android/app/.cxx/Debug/4m2c6v6j/armeabi-v7a/rnworklets_autolinked_build/CMakeFiles/react_codegen_rnworklets.dir/rnworklets-generated.cpp.o",
 			"sourceGroupIndex" : 1
 		}
 	],

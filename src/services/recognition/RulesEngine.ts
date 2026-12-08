@@ -7,65 +7,114 @@ export interface ParsedMedia {
   confidence: 'high' | 'medium' | 'low';
 }
 
+const JUNK_WORDS = [
+  '2160p', '1080p', '720p', '480p', '4k', 'uhd', 'hdr', 'hdr10',
+  'bluray', 'blu-ray', 'brrip', 'bdrip', 'webrip', 'web-dl', 'webdl', 'web',
+  'hdrip', 'dvdrip', 'hdtv', 'remux',
+  'x264', 'x265', 'h264', 'h265', 'hevc', 'avc', '10bit',
+  'aac', 'ac3', 'dts', 'ddp5', 'atmos',
+  'yify', 'yts', 'rarbg', 'extended', 'unrated', 'remastered', 'proper', 'repack',
+];
+
 export const parseFilename = (filename: string, folder: string = ''): ParsedMedia => {
-  let cleanName = filename.replace(/\.[^/.]+$/, "").toLowerCase();
-  let originalName = filename.replace(/\.[^/.]+$/, "");
+  const originalName = filename.replace(/\.[^/.]+$/, '');
+  const cleanName = originalName.toLowerCase();
+  const folderLower = folder.toLowerCase();
+
   let seasonNumber = 1;
   let episodeNumber = 1;
   let confidence: 'high' | 'medium' | 'low' = 'low';
 
-  // 1. Junk Filter (Ignore personal videos, WhatsApp, etc.)
-  const junkKeywords = ['whatsapp', 'screen record', 'camera', 'dcim', 'video_', 'vid_'];
-  const isJunk = junkKeywords.some(keyword => cleanName.includes(keyword) || folder.toLowerCase().includes(keyword));
-  
+  // 1. Junk filter: phone videos, WhatsApp, screen recordings...
+  const junkFolderKeywords = [
+    'whatsapp', 'camera', 'dcim', 'screenrecord', 'screen record',
+    'screenshots', 'snapchat', 'instagram', 'tiktok', 'recordings',
+  ];
+  const junkNameKeywords = [
+    'whatsapp', 'screen record', 'screenrecord', 'screen_record', 'video_', 'vid_',
+  ];
+  // IMG_0892, VID_2024..., PXL_2024..., MOV_0012, MVI_1234, DSC01234
+  const phoneNamePattern = /^(img|vid|pxl|mov|mvi|dsc|video|trim)[\s._-]*\d+/i;
+  // 20241208_120533 or 2024-12-08 12.05.33 (camera date names)
+  const dateNamePattern = /^(\d{8}[\s._-]?\d{6}|\d{4}-\d{2}-\d{2})/;
+
+  const isJunk =
+    junkFolderKeywords.some(k => folderLower.includes(k)) ||
+    junkNameKeywords.some(k => cleanName.includes(k)) ||
+    phoneNamePattern.test(originalName) ||
+    dateNamePattern.test(originalName);
+
   if (isJunk) {
     return { title: '', year: null, category: 'Unknown', seasonNumber: 0, episodeNumber: 0, confidence: 'low' };
   }
 
-  // 2. Extract Season and Episode
-  const seMatch = cleanName.match(/s(\d+)[\s._-]*e(\d+)/i);
+  // 2. Season and episode: S01E02, s1.e2 or 1x02
+  const seMatch =
+    cleanName.match(/s(\d+)[\s._-]*e(\d+)/i) || cleanName.match(/\b(\d{1,2})x(\d{2,3})\b/i);
   if (seMatch) {
     seasonNumber = parseInt(seMatch[1], 10);
     episodeNumber = parseInt(seMatch[2], 10);
     confidence = 'high';
   }
 
-  // 3. Extract Year
-  const yearMatch = originalName.match(/\b(19|20)\d{2}\b/);
+  // 3. Year: use the LAST year found (e.g. "Blade Runner 2049 (2017)")
+  let yearMatch: RegExpExecArray | null = null;
+  const yearRegex = /\b(19|20)\d{2}\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = yearRegex.exec(originalName)) !== null) {
+    yearMatch = m;
+  }
   const year = yearMatch ? parseInt(yearMatch[0], 10) : null;
-  if (year) confidence = 'high';
+  if (year) {
+    confidence = 'high';
+  }
 
-  // 4. Clean Title
-  let title = originalName.replace(/s\d+[\s._-]*e\d+/gi, "").replace(/[._]/g, " ").trim();
-  if (yearMatch) title = title.replace(yearMatch[0], "").trim();
-  
-  // Remove junk words from title
-  const junkWords = ["1080p", "720p", "4k", "bluray", "webrip", "x264", "x265", "hevc", "aac"];
-  junkWords.forEach(word => { title = title.replace(new RegExp(`\\b${word}\\b`, 'gi'), ""); });
-  title = title.replace(/\s+/g, " ").trim();
+  // 4. Clean title: keep only what comes before the episode tag / year
+  let rawTitle = originalName;
+  const cutPoints: number[] = [];
+  if (seMatch && seMatch.index !== undefined && seMatch.index > 0) {
+    cutPoints.push(seMatch.index);
+  }
+  if (yearMatch && yearMatch.index > 0) {
+    cutPoints.push(yearMatch.index);
+  }
+  if (cutPoints.length > 0) {
+    rawTitle = originalName.slice(0, Math.min(...cutPoints));
+  }
 
-  // 5. Determine Category with Confidence Scoring
+  let title = rawTitle
+    .replace(/\[[^\]]*\]/g, ' ')      // [Fansub] [1080p]
+    .replace(/\(\s*\)/g, ' ')         // empty brackets left after removing the year
+    .replace(/[._]/g, ' ')
+    .trim();
+
+  JUNK_WORDS.forEach(word => {
+    const escaped = word.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    title = title.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+  });
+  title = title.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // 5. Category
   let category: ParsedMedia['category'] = 'Unknown';
-  const combinedContext = `${folder} ${cleanName}`.toLowerCase();
+  const combinedContext = `${folderLower} ${cleanName}`.replace(/[._/\\-]/g, ' ');
 
-  if (combinedContext.includes('anime') || combinedContext.includes('sub')) {
+  if (/\banime\b/.test(combinedContext) || /\b(sub|subs|subbed)\b/.test(combinedContext)) {
     category = 'Anime';
     confidence = 'high';
-  } else if (combinedContext.includes('documentary') || combinedContext.includes('bbc') || combinedContext.includes('natgeo')) {
+  } else if (/\b(documentary|documentaries|bbc|natgeo|national geographic)\b/.test(combinedContext)) {
     category = 'Documentary';
     confidence = 'high';
   } else if (seMatch) {
     category = 'Series';
   } else if (year) {
     category = 'Movie';
-  } else if (folder.toLowerCase().includes('movies')) {
+  } else if (folderLower.includes('movies')) {
     category = 'Movie';
     confidence = 'medium';
-  } else if (folder.toLowerCase().includes('series') || folder.toLowerCase().includes('tv')) {
+  } else if (folderLower.includes('series') || folderLower.includes('tv')) {
     category = 'Series';
     confidence = 'medium';
   }
 
-  // If we don't know what it is, mark it as Unknown with low confidence
   return { title, year, category, seasonNumber, episodeNumber, confidence };
 };

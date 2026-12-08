@@ -16,3 +16,4 @@ android/local.properties
 .idea/
 .vscode/
 *.iml
+src/config.ts

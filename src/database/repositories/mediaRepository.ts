@@ -50,12 +50,80 @@ export const MediaRepository = {
     return db.execute('UPDATE files SET poster_url = ? WHERE id = ?', [posterUrl, id]);
   },
 
-  // Files we have never tried to find a poster for ('' means "tried, nothing found")
-  async getFilesWithoutPoster() {
+  async getFileById(id: number) {
+    const result = await db.execute('SELECT * FROM files WHERE id = ?', [id]);
+    return (result.rows?.[0] as any) || null;
+  },
+
+  // ---- Metadata (poster, description) ----------------------------------
+  // poster_url NULL = never tried, '' = tried and nothing found
+  async getFilesNeedingMetadata() {
     const result = await db.execute(
-      "SELECT id, filename FROM files WHERE poster_url IS NULL AND review_status = 'confirmed'",
+      `SELECT id, filename, category FROM files
+       WHERE review_status = 'confirmed'
+         AND (poster_url IS NULL OR (poster_url != '' AND tmdb_id IS NULL))`,
     );
-    return result.rows as unknown as { id: number; filename: string }[];
+    return result.rows as unknown as { id: number; filename: string; category: string }[];
+  },
+
+  async updateMetadata(
+    id: number,
+    meta: { posterUrl: string | null; overview: string; tmdbId: number; tmdbType: string; rating: number | null },
+  ) {
+    return db.execute(
+      'UPDATE files SET poster_url = ?, overview = ?, tmdb_id = ?, tmdb_type = ?, rating = ? WHERE id = ?',
+      [meta.posterUrl || '', meta.overview || '', meta.tmdbId, meta.tmdbType, meta.rating, id],
+    );
+  },
+
+  async markNoMetadata(id: number) {
+    return db.execute("UPDATE files SET poster_url = '' WHERE id = ?", [id]);
+  },
+
+  // ---- Episode titles and descriptions -----------------------------------
+  async getEpisodesNeedingInfo() {
+    const result = await db.execute(
+      `SELECT id, filename, tmdb_id FROM files
+       WHERE review_status = 'confirmed'
+         AND category IN ('Series', 'Anime')
+         AND tmdb_type = 'tv'
+         AND tmdb_id IS NOT NULL
+         AND episode_title IS NULL`,
+    );
+    return result.rows as unknown as { id: number; filename: string; tmdb_id: number }[];
+  },
+
+  async updateEpisodeInfo(id: number, title: string, overview: string) {
+    return db.execute('UPDATE files SET episode_title = ?, episode_overview = ? WHERE id = ?', [
+      title,
+      overview,
+      id,
+    ]);
+  },
+
+  // ---- Screenshots taken from the videos ---------------------------------
+  async getFilesNeedingThumbnail() {
+    const result = await db.execute(
+      "SELECT id, path, duration_ms FROM files WHERE thumbnail_path IS NULL AND review_status = 'confirmed'",
+    );
+    return result.rows as unknown as { id: number; path: string; duration_ms: number }[];
+  },
+
+  async updateThumbnail(id: number, path: string) {
+    return db.execute('UPDATE files SET thumbnail_path = ? WHERE id = ?', [path, id]);
+  },
+
+  // ---- Deleting ------------------------------------------------------------
+  async deleteFileRecord(id: number) {
+    await db.execute('DELETE FROM progress WHERE file_id = ?', [id]);
+    return db.execute('DELETE FROM files WHERE id = ?', [id]);
+  },
+
+  async getAllProgress() {
+    const result = await db.execute(
+      'SELECT file_id, position_ms, duration_ms, updated_at FROM progress WHERE position_ms > 0',
+    );
+    return result.rows as unknown as any[];
   },
 
   // Videos that were started but not finished, most recent first

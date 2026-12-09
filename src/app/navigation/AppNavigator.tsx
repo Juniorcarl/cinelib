@@ -1,4 +1,4 @@
-import React, { useState, useCallback, createContext, useContext } from 'react';
+import React, { useState, useEffect, useCallback, createContext, useContext } from 'react';
 import {
   View,
   Text,
@@ -13,15 +13,19 @@ import {
   TextInput,
   Switch,
   Image,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createDrawerNavigator, DrawerContentScrollView, DrawerItemList } from '@react-navigation/drawer';
 import { createStackNavigator } from '@react-navigation/stack';
 import { NavigationContainer, useFocusEffect, useNavigation } from '@react-navigation/native';
 import { colors, layout } from '../../theme';
-import { scanDeviceForVideos, fetchMissingPosters } from '../../services/scanner/MediaScanner';
+import { scanDeviceForVideos } from '../../services/scanner/MediaScanner';
+import { generateMissingThumbnails } from '../../services/scanner/ThumbnailService';
+import { syncMetadata } from '../../services/metadata/MetadataSync';
+import { APP_NAME } from '../../brand';
+import { displayTitle, getPosterUrl, getThumbUri } from '../../utils/media';
 import { requestVideoPermission } from '../../services/scanner/permissions';
-import { parseFilename } from '../../services/recognition/RulesEngine';
 import { MediaRepository } from '../../database/repositories/mediaRepository';
 import { MediaFile } from '../../types';
 import { groupLibrary } from '../../utils/library';
@@ -32,15 +36,11 @@ import { DetailScreen } from '../../screens/DetailScreen';
 const LibraryContext = createContext({ version: 0 });
 
 // --- HELPERS ---
-const getPosterUrl = (item: any): string | null => item?.posterUrl || item?.poster_url || null;
+const logoMark = require('../../assets/logo.png');
 
-const displayTitle = (item: any): string => {
-  const parsed = parseFilename(item.filename || '');
-  return parsed.title || (item.filename || '').replace(/\.[^/.]+$/, '');
-};
-
+// Poster from TMDB; if there is none, a screenshot taken from the video itself
 const PosterImage = ({ item }: { item: MediaFile }) => {
-  const uri = getPosterUrl(item);
+  const uri = getPosterUrl(item) || getThumbUri(item);
   if (!uri) {
     return null;
   }
@@ -183,6 +183,11 @@ const GridScreen = ({ category }: { category: string }) => {
   const [files, setFiles] = useState<MediaFile[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // More columns when the phone is rotated to landscape
+  const { width } = useWindowDimensions();
+  const columns = width > 600 ? Math.max(4, Math.floor(width / 150)) : 3;
+  const cardWidth = (width - 32 - (columns - 1) * 12) / columns;
+
   useFocusEffect(
     useCallback(() => {
       const fetchFiles = async () => {
@@ -201,7 +206,7 @@ const GridScreen = ({ category }: { category: string }) => {
 
   const renderGridItem = ({ item }: { item: MediaFile }) => (
     <TouchableOpacity
-      style={styles.gridCard}
+      style={[styles.gridCard, { width: cardWidth }]}
       onPress={() => navigation.navigate('Detail', { file: item })}
     >
       <View style={[styles.gridPoster, { backgroundColor: item.category === 'Movie' ? '#2b2b36' : '#1e2a38' }]}>
@@ -234,9 +239,10 @@ const GridScreen = ({ category }: { category: string }) => {
         data={files}
         keyExtractor={(item) => item.id.toString()}
         renderItem={renderGridItem}
-        numColumns={3}
+        key={columns}
+        numColumns={columns}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
-        columnWrapperStyle={{ justifyContent: 'space-between' }}
+        columnWrapperStyle={{ gap: 12 }}
       />
     </View>
   );
@@ -375,7 +381,10 @@ const Stack = createStackNavigator();
 function CustomDrawerContent(props: any) {
   return (
     <DrawerContentScrollView {...props} contentContainerStyle={{ backgroundColor: colors.background }}>
-      <View style={styles.drawerHeader}><Text style={styles.logo}>CINELIB</Text></View>
+      <View style={styles.drawerHeader}>
+        <Image source={logoMark} style={{ width: 40, height: 40, marginBottom: 8 }} />
+        <Text style={styles.logo}>{APP_NAME}</Text>
+      </View>
       <DrawerItemList {...props} />
     </DrawerContentScrollView>
   );
@@ -386,6 +395,14 @@ const DrawerNavigator = () => {
   const [version, setVersion] = useState(0);
   const [scanning, setScanning] = useState(false);
 
+  // On every start: fill in anything still missing (posters, descriptions, screenshots)
+  useEffect(() => {
+    syncMetadata()
+      .then(() => setVersion(v => v + 1))
+      .catch(console.error);
+    generateMissingThumbnails(() => setVersion(v => v + 1)).catch(console.error);
+  }, []);
+
   const handleRescan = async () => {
     if (scanning) {
       return;
@@ -393,7 +410,7 @@ const DrawerNavigator = () => {
 
     const allowed = await requestVideoPermission();
     if (!allowed) {
-      Alert.alert('Permission needed', 'Allow access to videos so CINELIB can scan your library.');
+      Alert.alert('Permission needed', `Allow access to videos so ${APP_NAME} can scan your library.`);
       return;
     }
 
@@ -401,12 +418,13 @@ const DrawerNavigator = () => {
     try {
       const count = await scanDeviceForVideos();
       setVersion(v => v + 1);
-      Alert.alert('Scan complete', `Scanned ${count} videos. Posters are downloading in the background.`);
+      Alert.alert('Scan complete', `Scanned ${count} videos. Posters, descriptions and episode pictures are loading in the background.`);
 
-      // Posters arrive after the scan; refresh the screens when they are done
-      fetchMissingPosters()
+      // These arrive after the scan; the screens refresh as each one finishes
+      syncMetadata()
         .then(() => setVersion(v => v + 1))
         .catch(console.error);
+      generateMissingThumbnails(() => setVersion(v => v + 1)).catch(console.error);
     } catch (e: any) {
       Alert.alert('Scan failed', e?.message ?? String(e));
     } finally {
@@ -426,7 +444,8 @@ const DrawerNavigator = () => {
                   <TouchableOpacity onPress={() => navigation.openDrawer()} style={{ padding: 8 }}>
                     <Text style={{ color: colors.textPrimary, fontSize: 24 }}>☰</Text>
                   </TouchableOpacity>
-                  <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 20, letterSpacing: 1, marginLeft: 8 }}>CINELIB</Text>
+                  <Image source={logoMark} style={{ width: 30, height: 30, marginLeft: 8 }} />
+                  <Text style={{ color: colors.accent, fontWeight: '900', fontSize: 20, letterSpacing: 1, marginLeft: 8 }}>{APP_NAME}</Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <TouchableOpacity style={{ marginRight: 16 }} onPress={() => navigation.navigate('Search')}>
@@ -442,7 +461,7 @@ const DrawerNavigator = () => {
                 <Pressable style={styles.modalOverlay} onPress={() => setProfileMenuVisible(false)}>
                   <View style={styles.dropdownMenu}>
                     <View style={styles.dropdownHeader}>
-                      <Text style={styles.dropdownTitle}>My CINELIB</Text>
+                      <Text style={styles.dropdownTitle}>My {APP_NAME}</Text>
                       <Text style={styles.dropdownSubtitle}>On this phone only</Text>
                     </View>
                     <TouchableOpacity style={styles.dropdownItem} onPress={() => { setProfileMenuVisible(false); navigation.navigate('Settings'); }}>
@@ -529,7 +548,7 @@ const styles = StyleSheet.create({
   gridSubtitle: { color: colors.textSecondary, fontSize: 14, marginTop: 4 },
   filterPillActive: { backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, marginRight: 8, justifyContent: 'center' },
   filterPill: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, marginRight: 8, justifyContent: 'center' },
-  gridCard: { width: '30%', marginBottom: 20 },
+  gridCard: { marginBottom: 20 },
   gridPoster: { width: '100%', aspectRatio: 2 / 3, borderRadius: 8, justifyContent: 'center', alignItems: 'center', marginBottom: 8, overflow: 'hidden' },
 
   settingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },

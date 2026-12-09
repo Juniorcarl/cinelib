@@ -27,5 +27,18 @@ export const migrations = [
         updated_at TEXT DEFAULT (datetime('now'))
       );
     `
+  },
+  {
+    version: 2,
+    name: 'descriptions_and_thumbnails',
+    sql: `
+      ALTER TABLE files ADD COLUMN overview TEXT;
+      ALTER TABLE files ADD COLUMN tmdb_id INTEGER;
+      ALTER TABLE files ADD COLUMN tmdb_type TEXT;
+      ALTER TABLE files ADD COLUMN rating REAL;
+      ALTER TABLE files ADD COLUMN thumbnail_path TEXT;
+      ALTER TABLE files ADD COLUMN episode_title TEXT;
+      ALTER TABLE files ADD COLUMN episode_overview TEXT;
+    `
   }
 ];

@@ -16,4 +16,11 @@ export interface MediaFile {
   episodeNumber?: number;
   // Set by groupLibrary(): how many episodes this card stands for
   episodeCount?: number;
+  // Filled in by the metadata + thumbnail services (the database returns these as snake_case too)
+  overview?: string | null;
+  tmdbId?: number | null;
+  rating?: number | null;
+  thumbnailPath?: string | null;
+  episodeTitle?: string | null;
+  episodeOverview?: string | null;
 }

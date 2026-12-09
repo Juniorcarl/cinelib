@@ -57,6 +57,19 @@ export const parseFilename = (filename: string, folder: string = ''): ParsedMedi
     confidence = 'high';
   }
 
+  // Anime / fansub style with no season: "Show - 045", "Show EP045", "Show E12"
+  let epOnlyMatch: RegExpMatchArray | null = null;
+  if (!seMatch) {
+    epOnlyMatch =
+      originalName.match(/[\s._-]+(?:ep|episode|e)[\s._-]*(\d{1,3})(?!\d)/i) ||
+      originalName.match(/\s-\s(\d{1,3})(?:v\d)?(?=[\s._\[(-]|$)/);
+    if (epOnlyMatch) {
+      seasonNumber = 1;
+      episodeNumber = parseInt(epOnlyMatch[1], 10);
+      confidence = 'medium';
+    }
+  }
+
   // 3. Year: use the LAST year found (e.g. "Blade Runner 2049 (2017)")
   let yearMatch: RegExpExecArray | null = null;
   const yearRegex = /\b(19|20)\d{2}\b/g;
@@ -77,6 +90,9 @@ export const parseFilename = (filename: string, folder: string = ''): ParsedMedi
   }
   if (yearMatch && yearMatch.index > 0) {
     cutPoints.push(yearMatch.index);
+  }
+  if (epOnlyMatch && epOnlyMatch.index !== undefined && epOnlyMatch.index > 0) {
+    cutPoints.push(epOnlyMatch.index);
   }
   if (cutPoints.length > 0) {
     rawTitle = originalName.slice(0, Math.min(...cutPoints));
@@ -105,6 +121,8 @@ export const parseFilename = (filename: string, folder: string = ''): ParsedMedi
     category = 'Documentary';
     confidence = 'high';
   } else if (seMatch) {
+    category = 'Series';
+  } else if (epOnlyMatch && !year) {
     category = 'Series';
   } else if (year) {
     category = 'Movie';

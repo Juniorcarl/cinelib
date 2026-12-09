@@ -1,7 +1,6 @@
 import { NativeModules } from 'react-native';
 import { MediaRepository } from '../../database/repositories/mediaRepository';
 import { parseFilename } from '../recognition/RulesEngine';
-import { fetchMoviePoster } from '../metadata/TMDBService';
 
 interface NativeVideo {
   id: number;
@@ -58,37 +57,5 @@ export const scanDeviceForVideos = async (): Promise<number> => {
   } catch (error) {
     console.error('Failed to scan videos:', error);
     throw error;
-  }
-};
-
-/**
- * Downloads posters for every file that does not have one yet.
- * Episodes of the same show share one lookup. Stops quietly if offline.
- */
-export const fetchMissingPosters = async (): Promise<void> => {
-  const rows = await MediaRepository.getFilesWithoutPoster();
-  const cache = new Map<string, string | null>();
-
-  for (const row of rows) {
-    const parsed = parseFilename(row.filename);
-    if (!parsed.title) {
-      continue;
-    }
-
-    const key = `${parsed.title.toLowerCase()}|${parsed.year ?? ''}`;
-    let url = cache.get(key);
-
-    if (url === undefined) {
-      try {
-        url = await fetchMoviePoster(parsed.title, parsed.year);
-      } catch (e) {
-        console.warn('Poster fetch stopped (offline?)', e);
-        return;
-      }
-      cache.set(key, url);
-    }
-
-    // '' means "looked it up, nothing found" so we don't ask again every scan
-    await MediaRepository.updatePoster(row.id, url ?? '');
   }
 };

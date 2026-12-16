@@ -65,3 +65,40 @@ export const deleteLocalFile = async (path: string): Promise<boolean> => {
     return false;
   }
 };
+
+// ---- Brightness and volume (values are 0 to 1) ----
+export const getBrightness = async (): Promise<number> => {
+  try {
+    const v = await Native?.getBrightness?.();
+    return typeof v === 'number' ? v : 0.5;
+  } catch {
+    return 0.5;
+  }
+};
+
+export const setBrightness = (value: number) => {
+  try {
+    Native?.setBrightness?.(value);
+  } catch {}
+};
+
+export const resetBrightness = () => {
+  try {
+    Native?.resetBrightness?.();
+  } catch {}
+};
+
+export const getVolume = async (): Promise<number> => {
+  try {
+    const v = await Native?.getVolume?.();
+    return typeof v === 'number' ? v : 0.5;
+  } catch {
+    return 0.5;
+  }
+};
+
+export const setVolume = (value: number) => {
+  try {
+    Native?.setVolume?.(value);
+  } catch {}
+};

@@ -25,3 +25,6 @@ export const episodeTag = (filename: string): string => {
 };
 
 export const isShow = (item: any): boolean => item?.category === 'Series' || item?.category === 'Anime';
+
+// Favourites are stored per title (all episodes of a show share one favourite)
+export const titleKey = (item: any): string => displayTitle(item).toLowerCase();

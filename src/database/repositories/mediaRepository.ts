@@ -55,6 +55,27 @@ export const MediaRepository = {
     return (result.rows?.[0] as any) || null;
   },
 
+  // ---- Category correction (e.g. Series -> Anime when TMDB knows better) ---
+  async setCategory(id: number, category: string) {
+    return db.execute(
+      "UPDATE files SET category = ?, updated_at = datetime('now') WHERE id = ?",
+      [category, id],
+    );
+  },
+
+  // ---- Favourites (one per title, not per episode) -------------------------
+  async getFavouriteKeys(): Promise<string[]> {
+    const result = await db.execute('SELECT key FROM favorites ORDER BY created_at DESC');
+    return ((result.rows as unknown as any[]) || []).map((r) => r.key as string);
+  },
+
+  async setFavourite(key: string, on: boolean) {
+    if (on) {
+      return db.execute('INSERT OR IGNORE INTO favorites (key) VALUES (?)', [key]);
+    }
+    return db.execute('DELETE FROM favorites WHERE key = ?', [key]);
+  },
+
   // ---- Metadata (poster, description) ----------------------------------
   // poster_url NULL = never tried, '' = tried and nothing found
   async getFilesNeedingMetadata() {
@@ -68,7 +89,13 @@ export const MediaRepository = {
 
   async updateMetadata(
     id: number,
-    meta: { posterUrl: string | null; overview: string; tmdbId: number; tmdbType: string; rating: number | null },
+    meta: {
+      posterUrl: string | null;
+      overview: string;
+      tmdbId: number;
+      tmdbType: string;
+      rating: number | null;
+    },
   ) {
     return db.execute(
       'UPDATE files SET poster_url = ?, overview = ?, tmdb_id = ?, tmdb_type = ?, rating = ? WHERE id = ?',

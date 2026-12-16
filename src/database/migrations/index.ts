@@ -40,5 +40,17 @@ export const migrations = [
       ALTER TABLE files ADD COLUMN episode_title TEXT;
       ALTER TABLE files ADD COLUMN episode_overview TEXT;
     `
+  },
+  {
+    version: 3,
+    name: 'favourites',
+    sql: `
+      CREATE TABLE IF NOT EXISTS favorites (
+        key TEXT PRIMARY KEY,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+
+      UPDATE files SET poster_url = NULL, tmdb_id = NULL, tmdb_type = NULL, episode_title = NULL, episode_overview = NULL WHERE category IN ('Series', 'Movie');
+    `
   }
 ];

@@ -46,6 +46,10 @@ const doSync = async (): Promise<void> => {
 
     if (meta) {
       await MediaRepository.updateMetadata(row.id, meta);
+      // The filename said "Series" (or "Movie") but TMDB knows it is Japanese animation
+      if (meta.isAnime && (row.category === 'Series' || row.category === 'Movie')) {
+        await MediaRepository.setCategory(row.id, 'Anime');
+      }
     } else {
       await MediaRepository.markNoMetadata(row.id);
     }

@@ -3,13 +3,17 @@ package com.cinelibtemp
 import android.app.Activity
 import android.app.RecoverableSecurityException
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -22,6 +26,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 class MediaScannerModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -189,6 +194,77 @@ class MediaScannerModule(reactContext: ReactApplicationContext) : ReactContextBa
             } else {
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Brightness (this app's window only) and volume (phone media volume)
+    // ------------------------------------------------------------------
+    @ReactMethod
+    fun getBrightness(promise: Promise) {
+        try {
+            val activity = reactApplicationContext.currentActivity
+            var value = activity?.window?.attributes?.screenBrightness ?: -1f
+            if (value < 0f) {
+                // The window follows the system setting, so read that
+                val system = Settings.System.getInt(
+                    reactApplicationContext.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    128
+                )
+                value = system / 255f
+            }
+            promise.resolve(value.toDouble())
+        } catch (e: Exception) {
+            promise.resolve(0.5)
+        }
+    }
+
+    @ReactMethod
+    fun setBrightness(value: Double) {
+        val activity = reactApplicationContext.currentActivity ?: return
+        activity.runOnUiThread {
+            val params = activity.window.attributes
+            params.screenBrightness = value.toFloat().coerceIn(0.01f, 1f)
+            activity.window.attributes = params
+        }
+    }
+
+    // Give brightness control back to the system when leaving the player
+    @ReactMethod
+    fun resetBrightness() {
+        val activity = reactApplicationContext.currentActivity ?: return
+        activity.runOnUiThread {
+            val params = activity.window.attributes
+            params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            activity.window.attributes = params
+        }
+    }
+
+    private fun audioManager(): AudioManager {
+        return reactApplicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    @ReactMethod
+    fun getVolume(promise: Promise) {
+        try {
+            val am = audioManager()
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            promise.resolve(if (max > 0) current.toDouble() / max else 0.0)
+        } catch (e: Exception) {
+            promise.resolve(0.5)
+        }
+    }
+
+    @ReactMethod
+    fun setVolume(fraction: Double) {
+        try {
+            val am = audioManager()
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val index = (fraction.coerceIn(0.0, 1.0) * max).roundToInt()
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0) // 0 = no system volume popup
+        } catch (e: Exception) {
         }
     }
 

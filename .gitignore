@@ -17,3 +17,6 @@ android/local.properties
 .vscode/
 *.iml
 src/config.ts
+android/app/.cxx/
+*.zip
+check_update.ps1

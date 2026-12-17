@@ -1,12 +1,11 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Image,
   TouchableOpacity,
-  ScrollView,
-  ActivityIndicator,
+  Animated,
   FlatList,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -26,7 +25,14 @@ import {
   getEpisodeOverview,
   getRating,
   isShow as isShowItem,
+  titleKey,
 } from '../utils/media';
+import { Icon } from '../components/Icon';
+import { FilmLoader } from '../components/FilmLoader';
+import { FadeInUp, PressableScale } from '../components/Motion';
+
+const HERO_HEIGHT = 400;
+const CATEGORIES = ['Movie', 'Series', 'Anime', 'Documentary'];
 
 const formatRuntime = (ms: number | null | undefined): string => {
   if (!ms || ms <= 0) {
@@ -48,6 +54,11 @@ export const DetailScreen = ({ route, navigation }: any) => {
   const [progressList, setProgressList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(false);
+  const [isFav, setIsFav] = useState(false);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(1)).current;
 
   const parsed = parseFilename(row.filename);
   const cleanTitle = displayTitle(row);
@@ -63,6 +74,8 @@ export const DetailScreen = ({ route, navigation }: any) => {
       setRow(fresh);
 
       setProgressList(await MediaRepository.getAllProgress());
+      const favKeys = await MediaRepository.getFavouriteKeys();
+      setIsFav(favKeys.includes(titleKey(fresh)));
 
       if (isShowItem(fresh)) {
         const title = displayTitle(fresh).toLowerCase();
@@ -82,6 +95,8 @@ export const DetailScreen = ({ route, navigation }: any) => {
         if (related.length === 0) {
           navigation.goBack();
         }
+      } else {
+        setEpisodes([]);
       }
     } catch (e) {
       console.error(e);
@@ -101,6 +116,32 @@ export const DetailScreen = ({ route, navigation }: any) => {
   useEffect(() => {
     syncMetadata().then(load);
   }, [load]);
+
+  const toggleFavourite = async () => {
+    const next = !isFav;
+    setIsFav(next);
+    Animated.sequence([
+      Animated.timing(heartScale, { toValue: 1.4, duration: 120, useNativeDriver: true }),
+      Animated.spring(heartScale, { toValue: 1, useNativeDriver: true, bounciness: 12 }),
+    ]).start();
+    try {
+      await MediaRepository.setFavourite(titleKey(row), next);
+    } catch (e) {
+      console.error(e);
+      setIsFav(!next);
+    }
+  };
+
+  const changeCategory = async (category: string) => {
+    const targets = isShow ? episodes : [row];
+    try {
+      await Promise.all(targets.map((f: any) => MediaRepository.setCategory(f.id, category)));
+    } catch (e) {
+      console.error(e);
+    }
+    setShowCategoryPicker(false);
+    load();
+  };
 
   const playFile = (target: any) => {
     navigation.navigate('Player', { file: target });
@@ -124,7 +165,7 @@ export const DetailScreen = ({ route, navigation }: any) => {
     }
   }
 
-  const playLabel = `▶ ${hasProgress ? 'Resume' : 'Play'}${isShow ? ' ' + episodeTag(playTarget.filename) : ''}`;
+  const playLabel = `${hasProgress ? 'Resume' : 'Play'}${isShow ? ' ' + episodeTag(playTarget.filename) : ''}`;
 
   const poster = getPosterUrl(row);
   const heroThumb = getThumbUri(row);
@@ -140,7 +181,7 @@ export const DetailScreen = ({ route, navigation }: any) => {
     confirmDeleteMedia(ep, `${episodeTag(ep.filename)}`, () => load());
   };
 
-  const renderEpisode = ({ item }: { item: MediaFile }) => {
+  const renderEpisode = ({ item, index }: { item: MediaFile; index: number }) => {
     const prog = progressList.find((p) => p.file_id === item.id);
     const progPercent =
       prog && prog.duration_ms > 0 ? Math.min(100, (prog.position_ms / prog.duration_ms) * 100) : 0;
@@ -149,14 +190,14 @@ export const DetailScreen = ({ route, navigation }: any) => {
     const epOverview = getEpisodeOverview(item);
 
     return (
-      <View style={styles.episodeRow}>
+      <FadeInUp delay={Math.min(index, 8) * 50} style={styles.episodeRow}>
         <TouchableOpacity style={styles.episodeMain} onPress={() => playFile(item)} activeOpacity={0.7}>
           <View style={styles.episodeThumb}>
             {thumb ? (
               <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             ) : null}
             <View style={styles.playDot}>
-              <Text style={{ color: '#fff', fontSize: 14 }}>▶</Text>
+              <Icon name="play" size={16} />
             </View>
             {progPercent > 0 && (
               <View
@@ -182,21 +223,40 @@ export const DetailScreen = ({ route, navigation }: any) => {
           </View>
         </TouchableOpacity>
         <TouchableOpacity style={styles.trashBtn} onPress={() => deleteEpisode(item)}>
-          <Text style={{ fontSize: 18 }}>🗑</Text>
+          <Icon name="trash" size={20} color={colors.textSecondary} />
         </TouchableOpacity>
-      </View>
+      </FadeInUp>
     );
   };
 
+  // The picture moves slower than the page (parallax) and grows when you pull down
+  const heroTranslate = scrollY.interpolate({
+    inputRange: [-HERO_HEIGHT, 0, HERO_HEIGHT],
+    outputRange: [-HERO_HEIGHT / 2, 0, HERO_HEIGHT * 0.4],
+    extrapolate: 'clamp',
+  });
+  const heroScale = scrollY.interpolate({
+    inputRange: [-HERO_HEIGHT, 0],
+    outputRange: [2, 1],
+    extrapolate: 'clamp',
+  });
+
+  const heroUri = poster || heroThumb;
+
   return (
-    <ScrollView style={styles.container}>
+    <Animated.ScrollView
+      style={styles.container}
+      scrollEventThrottle={16}
+      onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+    >
       <View style={styles.heroSection}>
         {loading ? (
-          <ActivityIndicator size="large" color={colors.accent} />
-        ) : poster ? (
-          <Image source={{ uri: poster }} style={styles.posterImage} />
-        ) : heroThumb ? (
-          <Image source={{ uri: heroThumb }} style={styles.posterImage} />
+          <FilmLoader size={44} />
+        ) : heroUri ? (
+          <Animated.Image
+            source={{ uri: heroUri }}
+            style={[styles.posterImage, { transform: [{ translateY: heroTranslate }, { scale: heroScale }] }]}
+          />
         ) : (
           <View style={styles.fallbackPoster}>
             <Text style={styles.fallbackText}>{row.category?.substring(0, 1)}</Text>
@@ -204,52 +264,84 @@ export const DetailScreen = ({ route, navigation }: any) => {
         )}
 
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={{ color: '#fff', fontSize: 24 }}>←</Text>
+          <Icon name="back" size={24} />
         </TouchableOpacity>
+
+        <Animated.View style={[styles.heartWrap, { transform: [{ scale: heartScale }] }]}>
+          <TouchableOpacity style={styles.heartBtn} onPress={toggleFavourite}>
+            <Icon name={isFav ? 'heart' : 'heartOutline'} size={24} color={isFav ? '#E5484D' : '#FFFFFF'} />
+          </TouchableOpacity>
+        </Animated.View>
       </View>
 
       <View style={styles.content}>
-        <Text style={styles.title}>{cleanTitle}</Text>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaText}>{row.category}</Text>
-          {parsed.year ? <Text style={styles.metaText}> • {parsed.year}</Text> : null}
-          {runtime && !isShow ? <Text style={styles.metaText}> • {runtime}</Text> : null}
-          {isShow && episodes.length > 0 ? (
-            <Text style={styles.metaText}> • {episodes.length} episode{episodes.length === 1 ? '' : 's'}</Text>
-          ) : null}
-          {rating ? <Text style={[styles.metaText, { color: colors.accent }]}> • ★ {rating.toFixed(1)}</Text> : null}
-        </View>
+        <FadeInUp>
+          <Text style={styles.title}>{cleanTitle}</Text>
+          <View style={styles.metaRow}>
+            <Text style={styles.metaText}>{row.category}</Text>
+            {parsed.year ? <Text style={styles.metaText}> • {parsed.year}</Text> : null}
+            {runtime && !isShow ? <Text style={styles.metaText}> • {runtime}</Text> : null}
+            {isShow && episodes.length > 0 ? (
+              <Text style={styles.metaText}> • {episodes.length} episode{episodes.length === 1 ? '' : 's'}</Text>
+            ) : null}
+            {rating ? <Text style={[styles.metaText, { color: colors.accent }]}> • ★ {rating.toFixed(1)}</Text> : null}
+          </View>
 
-        <TouchableOpacity style={styles.playButton} onPress={() => playFile(playTarget)}>
-          <Text style={styles.playButtonText}>{playLabel}</Text>
-        </TouchableOpacity>
-
-        {overview ? (
-          <TouchableOpacity activeOpacity={0.8} onPress={() => setExpanded(!expanded)}>
-            <Text style={styles.description} numberOfLines={expanded ? undefined : 4}>
-              {overview}
-            </Text>
-            <Text style={styles.moreText}>{expanded ? 'Show less' : 'Show more'}</Text>
+          <TouchableOpacity onPress={() => setShowCategoryPicker(!showCategoryPicker)}>
+            <Text style={styles.wrongCategory}>Wrong category?</Text>
           </TouchableOpacity>
-        ) : (
-          !isShow && (
-            <Text style={styles.fileName} numberOfLines={2}>
-              {row.filename}
-            </Text>
-          )
-        )}
+          {showCategoryPicker && (
+            <View style={styles.categoryRow}>
+              {CATEGORIES.map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  style={[styles.categoryChip, row.category === c && styles.categoryChipActive]}
+                  onPress={() => changeCategory(c)}
+                >
+                  <Text style={{ color: row.category === c ? colors.background : colors.textPrimary, fontSize: 12 }}>{c}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </FadeInUp>
 
-        {!isShow && (
-          <TouchableOpacity style={styles.deleteButton} onPress={deleteMovie}>
-            <Text style={{ color: colors.danger, fontWeight: 'bold' }}>🗑  Delete</Text>
-          </TouchableOpacity>
-        )}
+        <FadeInUp delay={100}>
+          <PressableScale onPress={() => playFile(playTarget)} style={styles.playButton} scaleTo={0.97}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Icon name="play" size={22} color={colors.background} />
+              <Text style={styles.playButtonText}>{playLabel}</Text>
+            </View>
+          </PressableScale>
+        </FadeInUp>
+
+        <FadeInUp delay={180}>
+          {overview ? (
+            <TouchableOpacity activeOpacity={0.8} onPress={() => setExpanded(!expanded)}>
+              <Text style={styles.description} numberOfLines={expanded ? undefined : 4}>
+                {overview}
+              </Text>
+              <Text style={styles.moreText}>{expanded ? 'Show less' : 'Show more'}</Text>
+            </TouchableOpacity>
+          ) : (
+            !isShow && (
+              <Text style={styles.fileName} numberOfLines={2}>
+                {row.filename}
+              </Text>
+            )
+          )}
+
+          {!isShow && (
+            <TouchableOpacity style={styles.deleteButton} onPress={deleteMovie}>
+              <Icon name="trash" size={20} color={colors.danger} />
+            </TouchableOpacity>
+          )}
+        </FadeInUp>
 
         {isShow && (
           <View style={styles.episodeSection}>
             <Text style={styles.sectionTitle}>Episodes ({episodes.length})</Text>
             {loading ? (
-              <ActivityIndicator color={colors.accent} />
+              <FilmLoader size={36} />
             ) : (
               <FlatList
                 data={episodes}
@@ -261,23 +353,29 @@ export const DetailScreen = ({ route, navigation }: any) => {
           </View>
         )}
       </View>
-    </ScrollView>
+    </Animated.ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  heroSection: { width: '100%', height: 400, backgroundColor: '#1a1a1f', justifyContent: 'center', alignItems: 'center' },
+  heroSection: { width: '100%', height: HERO_HEIGHT, backgroundColor: '#1a1a1f', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
   posterImage: { width: '100%', height: '100%', resizeMode: 'cover' },
   fallbackPoster: { width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center', backgroundColor: '#2b2b36' },
   fallbackText: { fontSize: 100, color: colors.textMuted, fontWeight: '900' },
-  backBtn: { position: 'absolute', top: 50, left: 20, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
+  backBtn: { position: 'absolute', top: 50, left: 20, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
+  heartWrap: { position: 'absolute', top: 50, right: 20 },
+  heartBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
   content: { padding: 20 },
   title: { color: colors.textPrimary, fontSize: 32, fontWeight: '900', marginBottom: 8 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' },
   metaText: { color: colors.textSecondary, fontSize: 14 },
-  playButton: { backgroundColor: colors.accent, paddingVertical: 16, borderRadius: 8, alignItems: 'center', marginBottom: 20 },
-  playButtonText: { color: colors.background, fontSize: 18, fontWeight: 'bold' },
+  wrongCategory: { color: colors.textMuted, fontSize: 12, marginBottom: 12, textDecorationLine: 'underline' },
+  categoryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  categoryChip: { borderWidth: 1, borderColor: colors.border, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  categoryChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  playButton: { backgroundColor: colors.accent, paddingVertical: 16, borderRadius: 8, alignItems: 'center', marginTop: 8, marginBottom: 20 },
+  playButtonText: { color: colors.background, fontSize: 18, fontWeight: 'bold', marginLeft: 8 },
   description: { color: colors.textSecondary, fontSize: 14, lineHeight: 21 },
   moreText: { color: colors.accent, fontSize: 13, marginTop: 6, marginBottom: 20 },
   fileName: { color: colors.textMuted, fontSize: 13, lineHeight: 20, marginBottom: 20 },
@@ -288,7 +386,7 @@ const styles = StyleSheet.create({
   episodeRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14, backgroundColor: colors.surface, borderRadius: 8 },
   episodeMain: { flex: 1, flexDirection: 'row', alignItems: 'center', padding: 10 },
   episodeThumb: { width: 128, height: 72, backgroundColor: '#2b2b36', borderRadius: 6, marginRight: 12, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
-  playDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center' },
+  playDot: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center' },
   episodeTitle: { color: colors.textPrimary, fontWeight: 'bold', fontSize: 15 },
   episodeOverview: { color: colors.textSecondary, marginTop: 4, fontSize: 12, lineHeight: 17 },
   trashBtn: { paddingHorizontal: 14, paddingVertical: 20 },

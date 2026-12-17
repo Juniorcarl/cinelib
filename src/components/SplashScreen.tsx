@@ -11,9 +11,6 @@ const GOLD = '#C9A227';
 const GOLD_LIGHT = '#E8C452';
 const PANEL = '#16161A';
 
-// RN 0.85 removed StyleSheet.absoluteFillObject; use an explicit object instead
-const absoluteFill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const;
-
 // Geometry of the logo (same drawing as the app icon, 1024 x 1024 canvas)
 const X0 = 96;
 const Y0 = 286;
@@ -60,14 +57,8 @@ export const SplashScreen = ({ ready, onFinish }: { ready: boolean; onFinish: ()
   const exit = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const timing = (
-      v: Animated.Value,
-      to: number,
-      duration: number,
-      delay: number,
-      native: boolean,
-      easing = Easing.out(Easing.cubic),
-    ) => Animated.timing(v, { toValue: to, duration, delay, easing, useNativeDriver: native });
+    const timing = (v: Animated.Value, to: number, duration: number, delay: number, native: boolean, easing = Easing.out(Easing.cubic)) =>
+      Animated.timing(v, { toValue: to, duration, delay, easing, useNativeDriver: native });
 
     const lettersStart = 1650;
     const lettersEnd = lettersStart + letters.length * 70 + 350;
@@ -173,7 +164,7 @@ export const SplashScreen = ({ ready, onFinish }: { ready: boolean; onFinish: ()
 
 const styles = StyleSheet.create({
   container: {
-    ...absoluteFill,
+    ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.background,
     justifyContent: 'center',
     alignItems: 'center',

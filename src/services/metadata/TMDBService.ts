@@ -9,6 +9,7 @@ export interface TitleMetadata {
   posterUrl: string | null;
   overview: string;
   rating: number | null;
+  // Animation made in Japan = anime
   isAnime: boolean;
 }
 
@@ -65,11 +66,7 @@ export const fetchTitleMetadata = async (
     posterUrl: best.poster_path ? `${IMAGE_BASE_URL}${best.poster_path}` : null,
     overview: best.overview || '',
     rating: typeof best.vote_average === 'number' && best.vote_average > 0 ? best.vote_average : null,
-    // Animation made in Japan = anime
-    isAnime:
-      Array.isArray(best.genre_ids) &&
-      best.genre_ids.includes(16) &&
-      best.original_language === 'ja',
+    isAnime: Array.isArray(best.genre_ids) && best.genre_ids.includes(16) && best.original_language === 'ja',
   };
 };
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, Alert } from 'react-native';
 import { colors } from '../theme';
-import { GUIDES, Guide } from '../content/Guides'
+import { GUIDES, Guide } from '../content/guideData';
 import { FadeInUp, PressableScale } from '../components/Motion';
 import { Icon } from '../components/Icon';
 

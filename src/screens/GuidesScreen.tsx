@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking, Alert, Image } from 'react-native';
 import { colors } from '../theme';
 import { GUIDES, Guide } from '../content/guideData';
 import { FadeInUp, PressableScale } from '../components/Motion';
@@ -11,6 +11,27 @@ const openLink = async (url: string) => {
   } catch (e) {
     Alert.alert('Could not open the link', url);
   }
+};
+
+// Maps screenshot filenames to bundled images.
+// Put the files in src/assets/guides/download/ with these exact names.
+const GUIDE_IMAGES: Record<string, any> = {
+  '01-filmxy-login.png': require('../assets/guides/download/01-filmxy-login.png'),
+  '02-filmxy-home.png': require('../assets/guides/download/02-filmxy-home.png'),
+  '03-filmxy-sidebar.png': require('../assets/guides/download/03-filmxy-sidebar.png'),
+  '04-filmxy-welcome.png': require('../assets/guides/download/04-filmxy-welcome.png'),
+  '05-latest-anime.png': require('../assets/guides/download/05-latest-anime.png'),
+  '06-latest-tv.png': require('../assets/guides/download/06-latest-tv.png'),
+  '07-filmxy-show-page.png': require('../assets/guides/download/07-filmxy-show-page.png'),
+  '08-ouo-wait-get-link.png': require('../assets/guides/download/08-ouo-wait-get-link.png'),
+  '09-ouo-ad.png': require('../assets/guides/download/09-ouo-ad.png'),
+  '10-ouo-get-link.png': require('../assets/guides/download/10-ouo-get-link.png'),
+  '11-filmxy-direct-download.png': require('../assets/guides/download/11-filmxy-direct-download.png'),
+  '12-android-downloads.png': require('../assets/guides/download/12-android-downloads.png'),
+  '13-filmxy-download-popup.png': require('../assets/guides/download/13-filmxy-download-popup.png'),
+  '14-cinelib-new-video-toast.png': require('../assets/guides/download/14-cinelib-new-video-toast.png'),
+  '15-cinelib-recently-added.png': require('../assets/guides/download/15-cinelib-recently-added.png'),
+  '16-cinelib-show-detail.png': require('../assets/guides/download/16-cinelib-show-detail.png'),
 };
 
 const GuideCard = ({ guide, index }: { guide: Guide; index: number }) => {
@@ -44,7 +65,17 @@ const GuideCard = ({ guide, index }: { guide: Guide; index: number }) => {
               <View style={styles.stepNumber}>
                 <Text style={styles.stepNumberText}>{i + 1}</Text>
               </View>
-              <Text style={styles.stepText}>{step}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.stepText}>{step.text}</Text>
+                {step.images?.map((img, j) => (
+                  <Image
+                    key={j}
+                    source={GUIDE_IMAGES[img]}
+                    style={styles.stepImage}
+                    resizeMode="contain"
+                  />
+                ))}
+              </View>
             </View>
           ))}
 
@@ -95,7 +126,8 @@ const styles = StyleSheet.create({
   stepRow: { flexDirection: 'row', marginTop: 14 },
   stepNumber: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
   stepNumberText: { color: colors.accent, fontSize: 12, fontWeight: 'bold' },
-  stepText: { color: colors.textPrimary, fontSize: 14, lineHeight: 20, flex: 1 },
+  stepText: { color: colors.textPrimary, fontSize: 14, lineHeight: 20 },
+  stepImage: { width: '100%', height: 260, marginTop: 10, borderRadius: 8, backgroundColor: colors.surfaceElevated },
   linksTitle: { color: colors.textPrimary, fontWeight: 'bold', marginTop: 20, marginBottom: 8 },
   noLinks: { color: colors.textMuted, fontSize: 13 },
   linkRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },

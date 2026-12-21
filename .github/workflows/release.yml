@@ -62,6 +62,11 @@ jobs:
         run: |
           echo "export const TMDB_API_KEY = '$TMDB_API_KEY';" > src/config.ts
 
+      # Lets the app know which release it was built from (used by "Check for updates")
+      - name: Write build info
+        run: |
+          echo "export const BUILD_TAG = '${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}';" > src/buildInfo.ts
+
       - name: Decode Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.CINELIB_UPLOAD_STORE_FILE }}

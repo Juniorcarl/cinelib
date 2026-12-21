@@ -10,6 +10,9 @@ import {
   Pressable,
   PanResponder,
   Animated,
+  ScrollView,
+  Alert,
+  BackHandler,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +23,7 @@ import { parseFilename } from '../services/recognition/RulesEngine';
 import { confirmDeleteMedia } from '../services/library/deleteMedia';
 import {
   OrientationMode,
+  RemoteKey,
   setOrientation,
   setImmersive,
   setPipEnabled,
@@ -31,6 +35,10 @@ import {
   resetBrightness,
   getVolume,
   setVolume,
+  pickSubtitleFile,
+  openCastSettings,
+  setKeyCapture,
+  subscribeRemoteKeys,
 } from '../services/native/DeviceControls';
 import {
   displayTitle,
@@ -43,14 +51,38 @@ import { Icon } from '../components/Icon';
 import { FilmLoader } from '../components/FilmLoader';
 
 const MIN_SAVE_MS = 5000; // don't save progress for the first 5 seconds
+const WATCHED_FRACTION = 0.93; // leaving after 93% counts as watched
 const ROW_HEIGHT = 84;
 const ROW_GAP = 8;
 const SKIP_SECONDS = 10;
 const DOUBLE_TAP_MS = 300;
+const HOLD_MS = 450;
+const HOLD_RATE = 2;
+const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const SUB_SIZES = { Small: 14, Medium: 18, Large: 24 } as const;
+type SubSize = keyof typeof SUB_SIZES;
+type SubChoice = { type: 'auto' } | { type: 'off' } | { type: 'embedded'; index: number } | { type: 'external' };
 
-// Remembered while the player is open, so switching episodes keeps your rotation choice
+// Remembered while the player is open, so switching episodes keeps your choices
 let rememberedOrientation: OrientationMode = 'auto';
+let rememberedRate = 1;
+let sleepState: { mode: 'minutes' | 'episode' | null; endsAt: number } = { mode: null, endsAt: 0 };
 let openPlayers = 0;
+
+const LANGUAGES: Record<string, string> = {
+  en: 'English', ja: 'Japanese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese',
+  ru: 'Russian', ko: 'Korean', zh: 'Chinese', ar: 'Arabic', hi: 'Hindi', tr: 'Turkish', nl: 'Dutch',
+  pl: 'Polish', sv: 'Swedish', th: 'Thai', id: 'Indonesian', vi: 'Vietnamese',
+};
+
+const trackLabel = (t: any, i: number): string => {
+  const lang = LANGUAGES[String(t.language || '').toLowerCase().slice(0, 2)] || '';
+  const title = t.title && t.title !== 'und' ? String(t.title) : '';
+  if (title && lang && !title.toLowerCase().includes(lang.toLowerCase())) {
+    return `${title} (${lang})`;
+  }
+  return title || lang || `Track ${i + 1}`;
+};
 
 // Encode each path part so spaces, # and ? in file names don't break the URI
 const toFileUri = (path: string) =>
@@ -64,6 +96,24 @@ const formatTime = (totalSeconds: number) => {
   const secText = String(sec).padStart(2, '0');
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${secText}` : `${m}:${secText}`;
 };
+
+// ---------------------------------------------------------------------------
+// Small building blocks for the settings sheet
+// ---------------------------------------------------------------------------
+const Chip = ({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) => (
+  <TouchableOpacity style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
+    <Text style={[styles.chipText, active && { color: colors.background }]}>{label}</Text>
+  </TouchableOpacity>
+);
+
+const OptionRow = ({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) => (
+  <TouchableOpacity style={styles.optionRow} onPress={onPress}>
+    <Text style={[styles.optionText, active && { color: colors.accent, fontWeight: 'bold' }]} numberOfLines={1}>
+      {label}
+    </Text>
+    {active ? <Icon name="check" size={18} color={colors.accent} /> : null}
+  </TouchableOpacity>
+);
 
 // ---------------------------------------------------------------------------
 // Seek bar: tap or drag anywhere on it
@@ -141,6 +191,8 @@ export const PlayerScreen = ({ route, navigation }: any) => {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(initialDuration);
   const [buffering, setBuffering] = useState(false);
+  const [rate, setRate] = useState(rememberedRate);
+  const [holdActive, setHoldActive] = useState(false);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(initialDuration);
 
@@ -150,6 +202,26 @@ export const PlayerScreen = ({ route, navigation }: any) => {
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const controlsAnim = useRef(new Animated.Value(1)).current;
   const hideTimer = useRef<any>(null);
+
+  // Lock screen
+  const [locked, setLocked] = useState(false);
+  const [lockHint, setLockHint] = useState(false);
+  const lockHintTimer = useRef<any>(null);
+
+  // Settings sheet: speed, subtitles, audio, sleep timer
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [textTracks, setTextTracks] = useState<any[]>([]);
+  const [audioTracks, setAudioTracks] = useState<any[]>([]);
+  const [subChoice, setSubChoice] = useState<SubChoice>({ type: 'auto' });
+  const [audioChoice, setAudioChoice] = useState<number | null>(null);
+  const [subSize, setSubSize] = useState<SubSize>('Medium');
+  const [externalSub, setExternalSub] = useState<{ path: string; name: string; mime: string } | null>(null);
+  const [subReady, setSubReady] = useState(false);
+  const reloadSeek = useRef(0);
+  const [sleep, setSleep] = useState(sleepState);
+
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<any>(null);
 
   // Progress bookkeeping (refs so they never cause re-renders)
   const lastPositionMs = useRef(0);
@@ -185,12 +257,28 @@ export const PlayerScreen = ({ route, navigation }: any) => {
   const isShow = isShowItem(file);
   const headerTitle = isShow ? `${displayTitle(file)} • ${episodeTag(file.filename)}` : displayTitle(file);
 
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+    toastTimer.current = setTimeout(() => setToast(null), 2500);
+  }, []);
+
   const saveNow = () => {
-    MediaRepository.saveProgress(
-      file.id,
-      Math.floor(lastPositionMs.current),
-      Math.floor(durationRef.current * 1000),
-    ).catch(console.error);
+    const dur = durationRef.current;
+    const pos = lastPositionMs.current / 1000;
+
+    // Stopped near the end: count it as watched and clear the resume point
+    if (dur > 0 && pos / dur >= WATCHED_FRACTION) {
+      MediaRepository.setWatched(file.id, true).catch(console.error);
+      MediaRepository.saveProgress(file.id, 0, Math.floor(dur * 1000)).catch(console.error);
+      return;
+    }
+
+    MediaRepository.saveProgress(file.id, Math.floor(lastPositionMs.current), Math.floor(dur * 1000)).catch(
+      console.error,
+    );
   };
 
   // ---------------------------------------------------------------------
@@ -212,13 +300,17 @@ export const PlayerScreen = ({ route, navigation }: any) => {
       setInPip(value);
       if (value) {
         setPanelOpen(false);
+        setSheetOpen(false);
       }
     });
 
     return () => {
       unsubscribe();
       openPlayers--;
-      [hideTimer, indicatorTimer, feedbackTimer, pendingTap].forEach((t) => t.current && clearTimeout(t.current));
+      setKeyCapture(false);
+      [hideTimer, indicatorTimer, feedbackTimer, pendingTap, lockHintTimer, toastTimer].forEach(
+        (t) => t.current && clearTimeout(t.current),
+      );
       // When switching episodes, the next player opens right away: only reset if nobody did
       setTimeout(() => {
         if (openPlayers === 0) {
@@ -251,26 +343,70 @@ export const PlayerScreen = ({ route, navigation }: any) => {
 
   useEffect(() => {
     Animated.timing(controlsAnim, {
-      toValue: controlsVisible ? 1 : 0,
+      toValue: controlsVisible && !locked ? 1 : 0,
       duration: 200,
       useNativeDriver: true,
     }).start();
-  }, [controlsVisible, controlsAnim]);
+  }, [controlsVisible, locked, controlsAnim]);
 
   useEffect(() => {
     if (hideTimer.current) {
       clearTimeout(hideTimer.current);
     }
-    if (controlsVisible && !paused && scrubTime === null && !panelOpen) {
+    if (controlsVisible && !paused && scrubTime === null && !panelOpen && !sheetOpen) {
       hideTimer.current = setTimeout(() => setControlsVisible(false), 3500);
     }
-  }, [controlsVisible, paused, scrubTime, panelOpen, pokes]);
+  }, [controlsVisible, paused, scrubTime, panelOpen, sheetOpen, pokes]);
 
   useEffect(() => {
-    if (paused) {
+    if (paused && !locked) {
       setControlsVisible(true);
     }
-  }, [paused]);
+  }, [paused, locked]);
+
+  // ---------------------------------------------------------------------
+  // Lock screen
+  // ---------------------------------------------------------------------
+  const flashLockHint = () => {
+    setLockHint(true);
+    if (lockHintTimer.current) {
+      clearTimeout(lockHintTimer.current);
+    }
+    lockHintTimer.current = setTimeout(() => setLockHint(false), 2500);
+  };
+
+  const lockScreen = () => {
+    setLocked(true);
+    setControlsVisible(false);
+    flashLockHint();
+  };
+
+  const unlockScreen = () => {
+    setLocked(false);
+    setLockHint(false);
+    setControlsVisible(true);
+    poke();
+  };
+
+  // The Android back button must not leave the player while locked
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (locked) {
+        flashLockHint();
+        return true;
+      }
+      if (sheetOpen) {
+        setSheetOpen(false);
+        return true;
+      }
+      if (panelOpen) {
+        setPanelOpen(false);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [locked, sheetOpen, panelOpen]);
 
   // ---------------------------------------------------------------------
   // Seeking
@@ -284,14 +420,17 @@ export const PlayerScreen = ({ route, navigation }: any) => {
     setCurrentTime(target);
   };
 
-  // Double-tap skip (also used by the 10s buttons)
+  // Double-tap skip (also used by the 10s buttons and the TV remote)
   const skipBy = (delta: number) => {
     seekTo(currentTimeRef.current + delta);
 
     const side: 'left' | 'right' = delta < 0 ? 'left' : 'right';
     const now = Date.now();
     const previous = feedbackRef.current;
-    const total = previous && previous.side === side && now - previous.time < 900 ? previous.total + Math.abs(delta) : Math.abs(delta);
+    const total =
+      previous && previous.side === side && now - previous.time < 900
+        ? previous.total + Math.abs(delta)
+        : Math.abs(delta);
     feedbackRef.current = { side, total, time: now };
     setSeekFeedback({ side, total });
     if (feedbackTimer.current) {
@@ -339,16 +478,61 @@ export const PlayerScreen = ({ route, navigation }: any) => {
     indicatorTimer.current = setTimeout(() => setIndicator(null), 900);
   };
 
+  // TV remote / keyboard / headset keys (only while the player has them)
+  const onRemoteKey = (key: RemoteKey) => {
+    switch (key) {
+      case 'left':
+        skipBy(-SKIP_SECONDS);
+        break;
+      case 'right':
+        skipBy(SKIP_SECONDS);
+        break;
+      case 'rewind':
+        skipBy(-30);
+        break;
+      case 'fastForward':
+        skipBy(30);
+        break;
+      case 'select':
+      case 'playPause':
+        setPaused((p) => !p);
+        setControlsVisible(true);
+        poke();
+        break;
+      case 'play':
+        setPaused(false);
+        break;
+      case 'pause':
+        setPaused(true);
+        break;
+      case 'up':
+      case 'down':
+        setControlsVisible(true);
+        poke();
+        break;
+    }
+  };
+
   // ---------------------------------------------------------------------
   // Touch gestures on the video:
   //   swipe up/down on the left half  -> brightness
   //   swipe up/down on the right half -> volume
   //   double tap left/right           -> back / forward 10 seconds
+  //   press and hold on the right     -> 2x speed while held
   //   single tap                      -> show / hide controls
   // ---------------------------------------------------------------------
   // The handlers below are created once, so they read the latest values through this ref
   const latest = useRef<any>({});
-  latest.current = { width, height, handleTap, flashIndicator };
+  latest.current = {
+    width,
+    height,
+    locked,
+    handleTap,
+    flashIndicator,
+    flashLockHint,
+    setHold: setHoldActive,
+    onRemoteKey,
+  };
 
   const gesture = useRef({
     mode: null as null | 'vertical' | 'horizontal',
@@ -356,7 +540,22 @@ export const PlayerScreen = ({ route, navigation }: any) => {
     start: 0,
     baseDy: 0,
     time: 0,
+    holding: false,
+    holdTimer: null as any,
   }).current;
+
+  const endHold = () => {
+    if (gesture.holdTimer) {
+      clearTimeout(gesture.holdTimer);
+      gesture.holdTimer = null;
+    }
+    if (gesture.holding) {
+      gesture.holding = false;
+      latest.current.setHold(false);
+      return true;
+    }
+    return false;
+  };
 
   const panResponder = useRef(
     PanResponder.create({
@@ -364,8 +563,20 @@ export const PlayerScreen = ({ route, navigation }: any) => {
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: (e) => {
         gesture.mode = null;
+        gesture.holding = false;
         gesture.time = Date.now();
         gesture.side = e.nativeEvent.pageX < latest.current.width / 2 ? 'left' : 'right';
+
+        if (gesture.holdTimer) {
+          clearTimeout(gesture.holdTimer);
+        }
+        gesture.holdTimer = setTimeout(() => {
+          if (gesture.mode === null && gesture.side === 'right' && !latest.current.locked) {
+            gesture.holding = true;
+            latest.current.setHold(true);
+          }
+        }, HOLD_MS);
+
         // Refresh the starting values (the volume buttons may have changed them)
         getVolume().then((v) => {
           if (gesture.mode === null) {
@@ -374,6 +585,9 @@ export const PlayerScreen = ({ route, navigation }: any) => {
         });
       },
       onPanResponderMove: (_, st) => {
+        if (latest.current.locked || gesture.holding) {
+          return;
+        }
         const { dx, dy } = st;
 
         if (gesture.mode === null) {
@@ -382,7 +596,11 @@ export const PlayerScreen = ({ route, navigation }: any) => {
             gesture.baseDy = dy;
             gesture.start = gesture.side === 'left' ? brightnessRef.current : volumeRef.current;
           } else if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
-            gesture.mode = 'horizontal'; // not used yet, but it stops this touch counting as a tap
+            gesture.mode = 'horizontal'; // not used, but it stops this touch counting as a tap
+          }
+          if (gesture.mode !== null && gesture.holdTimer) {
+            clearTimeout(gesture.holdTimer);
+            gesture.holdTimer = null;
           }
         }
 
@@ -403,17 +621,129 @@ export const PlayerScreen = ({ route, navigation }: any) => {
         }
       },
       onPanResponderRelease: (_, st) => {
+        const wasHolding = endHold();
         const moved = Math.abs(st.dx) > 10 || Math.abs(st.dy) > 10;
-        if (gesture.mode === null && !moved && Date.now() - gesture.time < 400) {
-          latest.current.handleTap(gesture.side);
+        const quick = Date.now() - gesture.time < 400;
+
+        if (!wasHolding && gesture.mode === null && !moved && quick) {
+          if (latest.current.locked) {
+            latest.current.flashLockHint();
+          } else {
+            latest.current.handleTap(gesture.side);
+          }
         }
         gesture.mode = null;
       },
       onPanResponderTerminate: () => {
+        endHold();
         gesture.mode = null;
       },
     }),
   ).current;
+
+  // ---------------------------------------------------------------------
+  // TV remote keys: captured only while no panel is open
+  // ---------------------------------------------------------------------
+  useEffect(() => {
+    const unsubscribe = subscribeRemoteKeys((key) => latest.current.onRemoteKey(key));
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    setKeyCapture(!panelOpen && !sheetOpen && !locked && !showEndCard);
+  }, [panelOpen, sheetOpen, locked, showEndCard]);
+
+  // ---------------------------------------------------------------------
+  // Subtitle file added earlier for this video
+  // ---------------------------------------------------------------------
+  useEffect(() => {
+    MediaRepository.getSubtitle(file.id)
+      .then((row: any) => {
+        if (row) {
+          setExternalSub({ path: row.path, name: row.name, mime: row.mime });
+          setSubChoice({ type: 'external' });
+        }
+      })
+      .catch(console.error)
+      .finally(() => setSubReady(true));
+  }, [file.id]);
+
+  const addSubtitle = async () => {
+    try {
+      const picked = await pickSubtitleFile(String(file.id));
+      if (!picked) {
+        return;
+      }
+      await MediaRepository.setSubtitle(file.id, picked.path, picked.name, picked.mime);
+      reloadSeek.current = currentTimeRef.current; // adding a track reloads the video: come back to this spot
+      setExternalSub(picked);
+      setSubChoice({ type: 'external' });
+      showToast('Subtitle added');
+    } catch (e: any) {
+      Alert.alert('Could not add the subtitle', e?.message ?? String(e));
+    }
+  };
+
+  const removeSubtitle = async () => {
+    try {
+      await MediaRepository.removeSubtitle(file.id);
+      reloadSeek.current = currentTimeRef.current;
+      setExternalSub(null);
+      setSubChoice({ type: 'off' });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // ---------------------------------------------------------------------
+  // Speed + sleep timer
+  // ---------------------------------------------------------------------
+  const chooseRate = (value: number) => {
+    rememberedRate = value;
+    setRate(value);
+  };
+
+  const chooseSleep = (value: 'off' | 'episode' | number) => {
+    sleepState =
+      value === 'off'
+        ? { mode: null, endsAt: 0 }
+        : value === 'episode'
+        ? { mode: 'episode', endsAt: 0 }
+        : { mode: 'minutes', endsAt: Date.now() + value * 60000 };
+    setSleep(sleepState);
+    if (value !== 'off') {
+      showToast(value === 'episode' ? 'Will stop after this episode' : `Will pause in ${value} minutes`);
+    }
+  };
+
+  useEffect(() => {
+    if (sleep.mode !== 'minutes') {
+      return;
+    }
+    const fire = () => {
+      sleepState = { mode: null, endsAt: 0 };
+      setSleep(sleepState);
+      setPaused(true);
+      showToast('Sleep timer: playback paused');
+    };
+    const ms = sleep.endsAt - Date.now();
+    if (ms <= 0) {
+      fire();
+      return;
+    }
+    const timer = setTimeout(fire, ms);
+    return () => clearTimeout(timer);
+  }, [sleep, showToast]);
+
+  const castToTv = async () => {
+    const opened = await openCastSettings();
+    if (!opened) {
+      Alert.alert(
+        'Cast to TV',
+        'Swipe down from the top of your screen and tap Cast, Smart View or Screen Mirroring, then choose your TV.',
+      );
+    }
+  };
 
   // ---------------------------------------------------------------------
   // Resume
@@ -519,10 +849,17 @@ export const PlayerScreen = ({ route, navigation }: any) => {
     });
   };
 
-  // When the video ends: clear progress, then offer the next episode
+  // When the video ends: mark it watched, clear progress, then offer the next episode
   const handleVideoEnd = async () => {
     finished.current = true;
+    await MediaRepository.setWatched(file.id, true).catch(console.error);
     await MediaRepository.saveProgress(file.id, 0, Math.floor(durationRef.current * 1000)).catch(console.error);
+
+    if (sleepState.mode === 'episode') {
+      sleepState = { mode: null, endsAt: 0 };
+      navigation.goBack();
+      return;
+    }
 
     if (!isShow) {
       navigation.goBack();
@@ -609,58 +946,102 @@ export const PlayerScreen = ({ route, navigation }: any) => {
 
   const volumeIcon = (level: number) => (level <= 0.001 ? 'volumeOff' : level < 0.5 ? 'volumeDown' : 'volumeUp');
 
+  // Which subtitle / audio track the video should use
+  const selectedTextTrack: any =
+    subChoice.type === 'off'
+      ? { type: 'disabled' }
+      : subChoice.type === 'external' && externalSub
+      ? { type: 'title', value: externalSub.name }
+      : subChoice.type === 'embedded'
+      ? { type: 'index', value: subChoice.index }
+      : undefined;
+  const selectedAudioTrack: any = audioChoice === null ? undefined : { type: 'index', value: audioChoice };
+  const embeddedSubs = textTracks.filter((t) => !externalSub || t.title !== externalSub.name);
+  const sleepMinutesLeft = sleep.mode === 'minutes' ? Math.max(1, Math.round((sleep.endsAt - Date.now()) / 60000)) : 0;
+
   return (
     <View style={styles.container}>
       <StatusBar hidden />
-      <Video
-        ref={videoRef}
-        source={{ uri: toFileUri(file.path) }}
-        style={StyleSheet.absoluteFill}
-        resizeMode={resizeMode}
-        paused={paused || showEndCard}
-        controls={false}
-        progressUpdateInterval={250}
-        onBuffer={(d: any) => setBuffering(!!d?.isBuffering)}
-        onLoad={(data: any) => {
-          if (data.duration) {
-            durationRef.current = data.duration;
-            setDuration(data.duration);
-          }
-          const w = data?.naturalSize?.width;
-          const h = data?.naturalSize?.height;
-          if (w && h) {
-            setPipAspect(w, h); // so the floating window has the video's shape
-          }
-          setVideoLoaded(true);
-        }}
-        onEnd={handleVideoEnd}
-        onError={(e) => console.warn('Video error', e)}
-        onProgress={(data) => {
-          // Don't record anything until the resume jump has happened,
-          // otherwise we would overwrite the saved position with 0
-          if (!seeked.current) {
-            return;
-          }
-          currentTimeRef.current = data.currentTime;
-          lastPositionMs.current = data.currentTime * 1000;
-          if (scrubTime === null) {
-            setCurrentTime(data.currentTime);
-          }
 
-          const now = Date.now();
-          if (now - lastSavedAt.current >= 10000 && lastPositionMs.current > MIN_SAVE_MS) {
-            lastSavedAt.current = now;
-            saveNow();
+      {subReady && (
+        <Video
+          ref={videoRef}
+          source={{ uri: toFileUri(file.path) }}
+          style={StyleSheet.absoluteFill}
+          resizeMode={resizeMode}
+          paused={paused || showEndCard}
+          rate={holdActive ? HOLD_RATE : rate}
+          controls={false}
+          progressUpdateInterval={250}
+          textTracks={
+            externalSub
+              ? ([{ title: externalSub.name, language: 'und', type: externalSub.mime, uri: `file://${externalSub.path}` }] as any)
+              : undefined
           }
-        }}
-      />
+          selectedTextTrack={selectedTextTrack}
+          selectedAudioTrack={selectedAudioTrack}
+          subtitleStyle={{ fontSize: SUB_SIZES[subSize] } as any}
+          onTextTracks={(d: any) => setTextTracks(d?.textTracks || [])}
+          onAudioTracks={(d: any) => setAudioTracks(d?.audioTracks || [])}
+          onBuffer={(d: any) => setBuffering(!!d?.isBuffering)}
+          onLoad={(data: any) => {
+            if (data.duration) {
+              durationRef.current = data.duration;
+              setDuration(data.duration);
+            }
+            const w = data?.naturalSize?.width;
+            const h = data?.naturalSize?.height;
+            if (w && h) {
+              setPipAspect(w, h); // so the floating window has the video's shape
+            }
+            setVideoLoaded(true);
 
-      {/* Touch layer: swipes and double taps */}
-      {overlayActive && !panelOpen && <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />}
+            // The video reloads when a subtitle is added or removed: return to the same spot
+            if (reloadSeek.current > 0) {
+              const back = reloadSeek.current;
+              reloadSeek.current = 0;
+              seekTo(back);
+            }
+          }}
+          onEnd={handleVideoEnd}
+          onError={(e) => console.warn('Video error', e)}
+          onProgress={(data) => {
+            // Don't record anything until the resume jump has happened,
+            // otherwise we would overwrite the saved position with 0
+            if (!seeked.current) {
+              return;
+            }
+            currentTimeRef.current = data.currentTime;
+            lastPositionMs.current = data.currentTime * 1000;
+            if (scrubTime === null) {
+              setCurrentTime(data.currentTime);
+            }
 
-      {buffering && overlayActive && (
+            const now = Date.now();
+            if (now - lastSavedAt.current >= 10000 && lastPositionMs.current > MIN_SAVE_MS) {
+              lastSavedAt.current = now;
+              saveNow();
+            }
+          }}
+        />
+      )}
+
+      {/* Touch layer: swipes, double taps, hold */}
+      {overlayActive && !panelOpen && !sheetOpen && (
+        <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
+      )}
+
+      {(buffering || !subReady) && overlayActive && (
         <View style={styles.centerOverlay} pointerEvents="none">
           <FilmLoader size={44} />
+        </View>
+      )}
+
+      {/* 2x while holding */}
+      {holdActive && overlayActive && (
+        <View pointerEvents="none" style={styles.holdPill}>
+          <Icon name="skipNext" size={18} />
+          <Text style={styles.holdText}>{HOLD_RATE}x</Text>
         </View>
       )}
 
@@ -697,7 +1078,7 @@ export const PlayerScreen = ({ route, navigation }: any) => {
       )}
 
       {/* Controls (icons only) */}
-      {overlayActive && (
+      {overlayActive && !locked && (
         <Animated.View
           style={[StyleSheet.absoluteFill, { opacity: controlsAnim }]}
           pointerEvents={controlsVisible ? 'box-none' : 'none'}
@@ -722,21 +1103,21 @@ export const PlayerScreen = ({ route, navigation }: any) => {
                   <Icon name="list" size={24} />
                 </TouchableOpacity>
               )}
+              <TouchableOpacity onPress={castToTv} style={styles.iconBtn} hitSlop={8}>
+                <Icon name="cast" size={24} />
+              </TouchableOpacity>
               <TouchableOpacity onPress={() => enterPip()} style={styles.iconBtn} hitSlop={8}>
                 <Icon name="pip" size={24} />
               </TouchableOpacity>
-              <TouchableOpacity onPress={cycleOrientation} style={styles.iconBtn} hitSlop={8}>
-                <Icon name={orientationIcon} size={24} />
-              </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => {
-                  setResizeMode(resizeMode === 'contain' ? 'cover' : 'contain');
+                  setSheetOpen(true);
                   poke();
                 }}
                 style={styles.iconBtn}
                 hitSlop={8}
               >
-                <Icon name={resizeMode === 'contain' ? 'fullscreen' : 'fullscreenExit'} size={24} />
+                <Icon name="settings" size={24} />
               </TouchableOpacity>
             </View>
           </SafeAreaView>
@@ -805,10 +1186,46 @@ export const PlayerScreen = ({ route, navigation }: any) => {
               />
               <Text style={styles.timeText}>{formatTime(duration)}</Text>
             </View>
+            <View style={styles.bottomIcons}>
+              <TouchableOpacity onPress={lockScreen} style={styles.iconBtn} hitSlop={6}>
+                <Icon name="lock" size={22} />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={cycleOrientation} style={styles.iconBtn} hitSlop={6}>
+                <Icon name={orientationIcon} size={22} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setResizeMode(resizeMode === 'contain' ? 'cover' : 'contain');
+                  poke();
+                }}
+                style={styles.iconBtn}
+                hitSlop={6}
+              >
+                <Icon name={resizeMode === 'contain' ? 'fullscreen' : 'fullscreenExit'} size={22} />
+              </TouchableOpacity>
+              {rate !== 1 && <Text style={styles.rateBadge}>{rate}x</Text>}
+              {sleep.mode ? <Icon name="timer" size={18} color={colors.accent} /> : null}
+            </View>
           </SafeAreaView>
         </Animated.View>
       )}
 
+      {/* Lock screen: only an unlock button */}
+      {locked && overlayActive && lockHint && (
+        <View style={styles.lockWrap} pointerEvents="box-none">
+          <TouchableOpacity style={styles.lockBtn} onPress={unlockScreen}>
+            <Icon name="lockOpen" size={30} />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {toast && overlayActive && (
+        <View style={styles.toast} pointerEvents="none">
+          <Text style={styles.toastText}>{toast}</Text>
+        </View>
+      )}
+
+      {/* Episodes */}
       {panelOpen && !inPip && (
         <View style={StyleSheet.absoluteFill}>
           <Pressable style={styles.backdrop} onPress={() => setPanelOpen(false)} />
@@ -833,6 +1250,81 @@ export const PlayerScreen = ({ route, navigation }: any) => {
               })}
               contentContainerStyle={{ padding: 12 }}
             />
+          </View>
+        </View>
+      )}
+
+      {/* Settings: speed, subtitles, audio, sleep timer */}
+      {sheetOpen && !inPip && (
+        <View style={StyleSheet.absoluteFill}>
+          <Pressable style={styles.backdrop} onPress={() => setSheetOpen(false)} />
+          <View style={panelStyle}>
+            <View style={styles.panelHeader}>
+              <Text style={styles.panelTitle}>Playback settings</Text>
+              <TouchableOpacity onPress={() => setSheetOpen(false)} style={{ padding: 6 }}>
+                <Icon name="close" size={22} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
+              <Text style={styles.sheetHeading}>Playback speed</Text>
+              <View style={styles.chipRow}>
+                {RATES.map((r) => (
+                  <Chip key={r} label={r === 1 ? 'Normal' : `${r}x`} active={rate === r} onPress={() => chooseRate(r)} />
+                ))}
+              </View>
+              <Text style={styles.sheetHint}>Tip: press and hold the right side of the screen for 2x speed.</Text>
+
+              <Text style={styles.sheetHeading}>Subtitles</Text>
+              <OptionRow label="Off" active={subChoice.type === 'off'} onPress={() => setSubChoice({ type: 'off' })} />
+              {embeddedSubs.map((t, i) => (
+                <OptionRow
+                  key={`sub-${t.index}-${i}`}
+                  label={trackLabel(t, i)}
+                  active={subChoice.type === 'embedded' && subChoice.index === t.index}
+                  onPress={() => setSubChoice({ type: 'embedded', index: t.index })}
+                />
+              ))}
+              {externalSub && (
+                <OptionRow
+                  label={externalSub.name}
+                  active={subChoice.type === 'external'}
+                  onPress={() => setSubChoice({ type: 'external' })}
+                />
+              )}
+              <OptionRow label="+ Add a subtitle file (.srt, .vtt, .ass)" onPress={addSubtitle} />
+              {externalSub && <OptionRow label="Remove the added subtitle" onPress={removeSubtitle} />}
+
+              <Text style={styles.sheetSubHeading}>Subtitle size</Text>
+              <View style={styles.chipRow}>
+                {(Object.keys(SUB_SIZES) as SubSize[]).map((s) => (
+                  <Chip key={s} label={s} active={subSize === s} onPress={() => setSubSize(s)} />
+                ))}
+              </View>
+
+              {audioTracks.length > 1 && (
+                <>
+                  <Text style={styles.sheetHeading}>Audio</Text>
+                  {audioTracks.map((t, i) => (
+                    <OptionRow
+                      key={`audio-${t.index}-${i}`}
+                      label={trackLabel(t, i)}
+                      active={audioChoice === t.index || (audioChoice === null && !!t.selected)}
+                      onPress={() => setAudioChoice(t.index)}
+                    />
+                  ))}
+                </>
+              )}
+
+              <Text style={styles.sheetHeading}>Sleep timer</Text>
+              <View style={styles.chipRow}>
+                <Chip label="Off" active={!sleep.mode} onPress={() => chooseSleep('off')} />
+                {[15, 30, 45, 60].map((m) => (
+                  <Chip key={m} label={`${m} min`} onPress={() => chooseSleep(m)} />
+                ))}
+                <Chip label="End of episode" active={sleep.mode === 'episode'} onPress={() => chooseSleep('episode')} />
+              </View>
+              {sleep.mode === 'minutes' && <Text style={styles.sheetHint}>Pauses in about {sleepMinutesLeft} min.</Text>}
+            </ScrollView>
           </View>
         </View>
       )}
@@ -888,12 +1380,34 @@ const styles = StyleSheet.create({
   playBtn: { width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center' },
 
   bottomOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)' },
-  bottomBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 4 },
+  bottomBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 4 },
+  bottomIcons: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingBottom: 2, gap: 4 },
+  rateBadge: { color: colors.accent, fontWeight: 'bold', fontSize: 12, marginLeft: 8 },
   timeText: { color: '#fff', fontSize: 12, width: 52, textAlign: 'center', fontVariant: ['tabular-nums'] },
   seekHit: { flex: 1, height: 36, justifyContent: 'center', marginHorizontal: 8 },
   seekTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)', overflow: 'hidden' },
   seekFill: { height: 4, backgroundColor: colors.accent },
   seekThumb: { position: 'absolute', width: 14, height: 14, borderRadius: 7, marginLeft: -7, backgroundColor: colors.accent },
+
+  holdPill: {
+    position: 'absolute',
+    top: 70,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  holdText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
+
+  lockWrap: { position: 'absolute', left: 24, top: 0, bottom: 0, justifyContent: 'center' },
+  lockBtn: { width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: colors.accent },
+
+  toast: { position: 'absolute', bottom: 90, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.75)', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
+  toastText: { color: '#fff', fontSize: 12 },
 
   indicator: {
     position: 'absolute',
@@ -925,6 +1439,16 @@ const styles = StyleSheet.create({
   panelBottom: { left: 0, right: 0, bottom: 0, borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   panelHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
   panelTitle: { color: '#fff', fontSize: 16, fontWeight: 'bold', flex: 1 },
+
+  sheetHeading: { color: colors.accent, fontSize: 12, fontWeight: 'bold', letterSpacing: 1, textTransform: 'uppercase', marginTop: 18, marginBottom: 8 },
+  sheetSubHeading: { color: colors.textSecondary, fontSize: 12, marginTop: 14, marginBottom: 8 },
+  sheetHint: { color: colors.textMuted, fontSize: 12, marginTop: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7 },
+  chipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  chipText: { color: colors.textPrimary, fontSize: 13 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.border },
+  optionText: { color: colors.textPrimary, fontSize: 14, flex: 1, marginRight: 10 },
 
   epRow: { flexDirection: 'row', alignItems: 'center', height: ROW_HEIGHT, marginBottom: ROW_GAP, backgroundColor: colors.surface, borderRadius: 8 },
   epRowCurrent: { borderWidth: 1, borderColor: colors.accent },

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleProp, ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { colors } from '../theme';
 
 // Slides + fades its content in when it first appears. Use `delay` to stagger a list.
 export const FadeInUp = ({
@@ -40,7 +41,8 @@ export const FadeInUp = ({
   );
 };
 
-// A button/card that springs down a little when pressed
+// A button/card that springs down a little when pressed.
+// With a TV remote or keyboard it grows and gets a gold outline when it has focus.
 export const PressableScale = ({
   children,
   onPress,
@@ -57,6 +59,7 @@ export const PressableScale = ({
   disabled?: boolean;
 }) => {
   const scale = useRef(new Animated.Value(1)).current;
+  const [focused, setFocused] = useState(false);
 
   const animateTo = (value: number) =>
     Animated.spring(scale, { toValue: value, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
@@ -66,10 +69,28 @@ export const PressableScale = ({
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={() => animateTo(scaleTo)}
-      onPressOut={() => animateTo(1)}
+      onPressOut={() => animateTo(focused ? 1.06 : 1)}
+      onFocus={() => {
+        setFocused(true);
+        animateTo(1.06);
+      }}
+      onBlur={() => {
+        setFocused(false);
+        animateTo(1);
+      }}
       disabled={disabled}
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
+      <Animated.View style={[style, { transform: [{ scale }] }]}>
+        {children}
+        {focused && <View pointerEvents="none" style={focusRing} />}
+      </Animated.View>
     </Pressable>
   );
 };
+
+const focusRing = {
+  ...StyleSheet.absoluteFillObject,
+  borderWidth: 2,
+  borderColor: colors.accent,
+  borderRadius: 10,
+} as const;

@@ -85,11 +85,18 @@ export const MediaRepository = {
 
   async updateMetadata(
     id: number,
-    meta: { posterUrl: string | null; overview: string; tmdbId: number; tmdbType: string; rating: number | null },
+    meta: {
+      posterUrl: string | null;
+      overview: string;
+      tmdbId: number;
+      tmdbType: string;
+      rating: number | null;
+      genres?: string;
+    },
   ) {
     return db.execute(
-      'UPDATE files SET poster_url = ?, overview = ?, tmdb_id = ?, tmdb_type = ?, rating = ? WHERE id = ?',
-      [meta.posterUrl || '', meta.overview || '', meta.tmdbId, meta.tmdbType, meta.rating, id],
+      'UPDATE files SET poster_url = ?, overview = ?, tmdb_id = ?, tmdb_type = ?, rating = ?, genres = ? WHERE id = ?',
+      [meta.posterUrl || '', meta.overview || '', meta.tmdbId, meta.tmdbType, meta.rating, meta.genres ?? '', id],
     );
   },
 
@@ -176,5 +183,114 @@ export const MediaRepository = {
        updated_at = datetime('now')`,
       [fileId, positionMs, durationMs],
     );
+  },
+
+  // ---- Library housekeeping --------------------------------------------------
+  async countFiles(): Promise<number> {
+    const result = await db.execute('SELECT COUNT(*) AS n FROM files');
+    return Number((result.rows?.[0] as any)?.n || 0);
+  },
+
+  async getAllPaths() {
+    const result = await db.execute('SELECT id, path FROM files');
+    return result.rows as unknown as { id: number; path: string }[];
+  },
+
+  async deleteFilesByIds(ids: number[]) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const marks = chunk.map(() => '?').join(',');
+      await db.execute(`DELETE FROM progress WHERE file_id IN (${marks})`, chunk);
+      await db.execute(`DELETE FROM watched WHERE file_id IN (${marks})`, chunk);
+      await db.execute(`DELETE FROM subtitles WHERE file_id IN (${marks})`, chunk);
+      await db.execute(`DELETE FROM files WHERE id IN (${marks})`, chunk);
+    }
+  },
+
+  // ---- Watched marks ---------------------------------------------------------
+  async getWatchedRows() {
+    const result = await db.execute('SELECT file_id, watched_at FROM watched');
+    return result.rows as unknown as { file_id: number; watched_at: string }[];
+  },
+
+  async setWatched(fileId: number, on: boolean) {
+    if (on) {
+      return db.execute("INSERT OR REPLACE INTO watched (file_id, watched_at) VALUES (?, datetime('now'))", [fileId]);
+    }
+    return db.execute('DELETE FROM watched WHERE file_id = ?', [fileId]);
+  },
+
+  // ---- Manual TMDB matches ---------------------------------------------------
+  async getOverrides(): Promise<Record<string, { tmdbId: number; tmdbType: 'movie' | 'tv' }>> {
+    const result = await db.execute('SELECT key, tmdb_id, tmdb_type FROM title_overrides');
+    const map: Record<string, { tmdbId: number; tmdbType: 'movie' | 'tv' }> = {};
+    ((result.rows as unknown as any[]) || []).forEach((r) => {
+      map[r.key] = { tmdbId: r.tmdb_id, tmdbType: r.tmdb_type };
+    });
+    return map;
+  },
+
+  async setOverride(key: string, tmdbId: number, tmdbType: string) {
+    return db.execute('INSERT OR REPLACE INTO title_overrides (key, tmdb_id, tmdb_type) VALUES (?, ?, ?)', [
+      key,
+      tmdbId,
+      tmdbType,
+    ]);
+  },
+
+  async resetEpisodeInfoForIds(ids: number[]) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const marks = chunk.map(() => '?').join(',');
+      await db.execute(
+        `UPDATE files SET episode_title = NULL, episode_overview = NULL WHERE id IN (${marks})`,
+        chunk,
+      );
+    }
+  },
+
+  // ---- Subtitle files added by the user ---------------------------------------
+  async getSubtitle(fileId: number) {
+    const result = await db.execute('SELECT path, name, mime FROM subtitles WHERE file_id = ?', [fileId]);
+    return (result.rows?.[0] as any) || null;
+  },
+
+  async setSubtitle(fileId: number, path: string, name: string, mime: string) {
+    return db.execute('INSERT OR REPLACE INTO subtitles (file_id, path, name, mime) VALUES (?, ?, ?, ?)', [
+      fileId,
+      path,
+      name,
+      mime,
+    ]);
+  },
+
+  async removeSubtitle(fileId: number) {
+    return db.execute('DELETE FROM subtitles WHERE file_id = ?', [fileId]);
+  },
+
+  // ---- Genres for files that were matched before genres were stored -------------
+  async getGenreBackfillTargets() {
+    const result = await db.execute(
+      `SELECT DISTINCT tmdb_id, tmdb_type FROM files
+       WHERE tmdb_id IS NOT NULL AND tmdb_type IS NOT NULL AND genres IS NULL`,
+    );
+    return result.rows as unknown as { tmdb_id: number; tmdb_type: 'movie' | 'tv' }[];
+  },
+
+  async updateGenres(tmdbId: number, tmdbType: string, genres: string) {
+    return db.execute('UPDATE files SET genres = ? WHERE tmdb_id = ? AND tmdb_type = ?', [genres, tmdbId, tmdbType]);
+  },
+
+  // ---- Backup ------------------------------------------------------------------
+  async getProgressWithPaths() {
+    const result = await db.execute(
+      'SELECT f.path AS path, p.position_ms AS position_ms, p.duration_ms AS duration_ms FROM progress p JOIN files f ON f.id = p.file_id WHERE p.position_ms > 0',
+    );
+    return result.rows as unknown as { path: string; position_ms: number; duration_ms: number }[];
+  },
+
+  async getWatchedWithPaths() {
+    const result = await db.execute('SELECT f.path AS path FROM watched w JOIN files f ON f.id = w.file_id');
+    return result.rows as unknown as { path: string }[];
   },
 };

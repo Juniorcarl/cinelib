@@ -17,7 +17,13 @@ const { MediaScanner } = NativeModules;
  * Reads all videos from the phone (via the native module), recognises them
  * and saves them in the database. Returns how many videos were processed.
  */
-export const scanDeviceForVideos = async (): Promise<number> => {
+export interface ScanResult {
+  scanned: number;
+  added: number;
+  removed: number;
+}
+
+export const scanDeviceForVideos = async (): Promise<ScanResult> => {
   if (!MediaScanner?.scanVideos) {
     throw new Error(
       'Native MediaScanner module not found. It must exist in android/app/src/main/java and be registered in MainApplication.',
@@ -26,7 +32,8 @@ export const scanDeviceForVideos = async (): Promise<number> => {
 
   try {
     const videos: NativeVideo[] = await MediaScanner.scanVideos();
-    let savedCount = 0;
+    let added = 0;
+    const scannedPaths = new Set<string>();
 
     for (const video of videos) {
       const parsed = parseFilename(video.filename, video.folder);
@@ -40,7 +47,9 @@ export const scanDeviceForVideos = async (): Promise<number> => {
       // the library and waits in Settings > Needs Review
       const unsure = parsed.category === 'Unknown';
 
-      await MediaRepository.insertFile({
+      scannedPaths.add(video.path);
+
+      const result: any = await MediaRepository.insertFile({
         path: video.path,
         filename: video.filename,
         sizeBytes: video.sizeBytes,
@@ -50,10 +59,26 @@ export const scanDeviceForVideos = async (): Promise<number> => {
         posterUrl: null,
         reviewStatus: unsure ? 'needs_review' : 'confirmed',
       });
-      savedCount++;
+      if (result && result.rowsAffected > 0) {
+        added++;
+      }
     }
 
-    return savedCount;
+    // Forget videos that were deleted from the phone. Safety rules: never when the scan
+    // found nothing, and never when it would remove most of the library (for example a
+    // memory card that was taken out for a moment).
+    let removed = 0;
+    if (scannedPaths.size > 0) {
+      const known = await MediaRepository.getAllPaths();
+      const missing = known.filter((k) => !scannedPaths.has(k.path)).map((k) => k.id);
+      const tooMany = known.length > 10 && missing.length > known.length * 0.5;
+      if (missing.length > 0 && !tooMany) {
+        await MediaRepository.deleteFilesByIds(missing);
+        removed = missing.length;
+      }
+    }
+
+    return { scanned: videos.length, added, removed };
   } catch (error) {
     console.error('Failed to scan videos:', error);
     throw error;

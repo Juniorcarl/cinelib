@@ -3,6 +3,7 @@ package com.cinelibtemp
 import android.app.Activity
 import android.app.RecoverableSecurityException
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -11,7 +12,9 @@ import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
@@ -32,7 +35,17 @@ class MediaScannerModule(reactContext: ReactApplicationContext) : ReactContextBa
 
     companion object {
         private const val REQUEST_DELETE = 7421
+        private const val REQUEST_PICK = 7422
         private var appContext: ReactApplicationContext? = null
+
+        // Called from MainActivity when a TV remote / keyboard key is pressed in the player
+        fun emitRemoteKey(key: String) {
+            val ctx = appContext ?: return
+            if (ctx.hasActiveReactInstance()) {
+                ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit("RemoteKey", key)
+            }
+        }
 
         // Called from MainActivity when picture-in-picture starts or stops
         fun emitPipChanged(isInPip: Boolean) {
@@ -47,9 +60,16 @@ class MediaScannerModule(reactContext: ReactApplicationContext) : ReactContextBa
     private var pendingDelete: Promise? = null
     private var pendingDeleteUri: Uri? = null
     private var pendingRetry = false
+    private var pendingPick: Promise? = null
+    private var pendingPickMode = "text"
+    private var pendingPickName = "file"
 
     private val activityListener = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode == REQUEST_PICK) {
+                handlePickResult(resultCode, data)
+                return
+            }
             if (requestCode != REQUEST_DELETE) {
                 return
             }
@@ -195,6 +215,134 @@ class MediaScannerModule(reactContext: ReactApplicationContext) : ReactContextBa
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // File picker (subtitles, backups), saving files, cast, remote keys
+    // ------------------------------------------------------------------
+    private fun startPick(mode: String, name: String, promise: Promise) {
+        val activity = reactApplicationContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "No active screen to show the file picker")
+            return
+        }
+        pendingPick?.resolve(null)
+        pendingPick = promise
+        pendingPickMode = mode
+        pendingPickName = name
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        activity.runOnUiThread {
+            try {
+                activity.startActivityForResult(intent, REQUEST_PICK)
+            } catch (e: Exception) {
+                pendingPick = null
+                promise.reject("PICK_ERROR", e)
+            }
+        }
+    }
+
+    private fun handlePickResult(resultCode: Int, data: Intent?) {
+        val promise = pendingPick ?: return
+        pendingPick = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            promise.resolve(null) // cancelled
+            return
+        }
+        try {
+            val resolver = reactApplicationContext.contentResolver
+            var displayName = "file"
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val index = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) {
+                        displayName = c.getString(index) ?: displayName
+                    }
+                }
+            }
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Could not read the file")
+
+            if (pendingPickMode == "text") {
+                promise.resolve(String(bytes, Charsets.UTF_8))
+                return
+            }
+
+            // Subtitle: keep a copy inside the app so it always stays available
+            val ext = displayName.substringAfterLast('.', "srt").lowercase()
+            val dir = File(reactApplicationContext.filesDir, "subs")
+            dir.mkdirs()
+            val out = File(dir, "$pendingPickName.$ext")
+            out.writeBytes(bytes)
+            val mime = when (ext) {
+                "vtt" -> "text/vtt"
+                "ass", "ssa" -> "text/x-ssa"
+                "ttml", "xml", "dfxp" -> "application/ttml+xml"
+                else -> "application/x-subrip"
+            }
+            val map = Arguments.createMap()
+            map.putString("path", out.absolutePath)
+            map.putString("name", displayName)
+            map.putString("mime", mime)
+            promise.resolve(map)
+        } catch (e: Exception) {
+            promise.reject("PICK_ERROR", e)
+        }
+    }
+
+    @ReactMethod
+    fun pickSubtitle(name: String, promise: Promise) {
+        startPick("subtitle", name, promise)
+    }
+
+    @ReactMethod
+    fun pickTextFile(promise: Promise) {
+        startPick("text", "", promise)
+    }
+
+    @ReactMethod
+    fun saveTextFile(fileName: String, content: String, promise: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val resolver = reactApplicationContext.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create the file")
+                resolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                promise.resolve("Downloads/$fileName")
+            } else {
+                val dir = reactApplicationContext.getExternalFilesDir(null) ?: reactApplicationContext.filesDir
+                val file = File(dir, fileName)
+                file.writeText(content)
+                promise.resolve(file.absolutePath)
+            }
+        } catch (e: Exception) {
+            promise.reject("SAVE_ERROR", e)
+        }
+    }
+
+    // Opens Android's own "Cast / Smart View" screen. Resolves false if the phone has none.
+    @ReactMethod
+    fun openCastSettings(promise: Promise) {
+        try {
+            val intent = Intent("android.settings.CAST_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            reactApplicationContext.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun setKeyCapture(enabled: Boolean) {
+        MainActivity.keyCapture = enabled
     }
 
     // ------------------------------------------------------------------

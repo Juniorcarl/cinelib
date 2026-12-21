@@ -4,6 +4,7 @@ import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.annotation.RequiresApi
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -17,6 +18,8 @@ class MainActivity : ReactActivity() {
     @JvmStatic var pipEnabled: Boolean = false
     @JvmStatic var videoWidth: Int = 16
     @JvmStatic var videoHeight: Int = 9
+    // While true, TV remote / keyboard keys are sent to the player instead of the system
+    @JvmStatic var keyCapture: Boolean = false
   }
 
   /**
@@ -50,6 +53,31 @@ class MainActivity : ReactActivity() {
     } catch (e: Exception) {
       false
     }
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (keyCapture) {
+      val name = when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+        KeyEvent.KEYCODE_DPAD_UP -> "up"
+        KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "select"
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "playPause"
+        KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
+        KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "fastForward"
+        KeyEvent.KEYCODE_MEDIA_REWIND -> "rewind"
+        else -> null
+      }
+      if (name != null) {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+          MediaScannerModule.emitRemoteKey(name)
+        }
+        return true
+      }
+    }
+    return super.dispatchKeyEvent(event)
   }
 
   // Called when the user presses Home or swipes up while a video is playing
